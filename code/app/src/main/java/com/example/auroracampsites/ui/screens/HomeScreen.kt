@@ -29,6 +29,7 @@ fun HomeScreen(navController: NavController) {
             Text("Settings", style = MaterialTheme.typography.titleLarge)
             HomeLink("Profile Settings", "profile_settings", navController)
             HomeLink("App Policy", "app_policy", navController)
+            HomeLink("Notifications","notifications",navController)
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
             HomeLink("Campsite Owner", "owner_menu", navController)
