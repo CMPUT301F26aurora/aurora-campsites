@@ -82,5 +82,36 @@ class WaitListRepository(private val db: FirebaseFirestore = FirebaseFirestore.g
         }
         return results
     }
+    /** US 01.04.03 - Decline an unclaimed win and randomly promote an eligible entrant. */
+    suspend fun declineWin(campsiteId: String, userId: String, lotteryId: String) {
+        require(campsiteId.isNotBlank() && userId.isNotBlank() && lotteryId.isNotBlank())
+        val roundRef = lotteryRef(lotteryId)
+        val siteRef = db.collection("campsites").document(campsiteId)
+        val entryRef = roundRef.collection("waitlist").document(userId)
+        val candidates = roundRef.collection("waitlist")
+            .whereEqualTo("status", "Lost")
+            .get(com.google.firebase.firestore.Source.SERVER).await().documents
+            .map { it.reference }.shuffled(java.util.Random())
+        db.runTransaction { tx ->
+            val site = tx.get(siteRef)
+            val roundDoc = tx.get(roundRef)
+            val round = requireNotNull(roundDoc.toObject(Lottery::class.java))
+            val entry = tx.get(entryRef)
+            check(site.exists() && site.getBoolean("deleted") != true && site.getBoolean("isDeleted") != true)
+            check(site.getString("activeLotteryId") == lotteryId && round.campsiteId == campsiteId && round.ownerId == site.getString("ownerID")) { "Lottery is no longer active." }
+            check(round.status == "DRAWN" && !LocalDate.now().isAfter(LocalDate.parse(round.bookingEnd))) { "Lottery is closed." }
+            check(entry.getString("entrantID") == userId && entry.getString("status") == "Won") { "No winning entry." }
+            check(entry.getString("reservationId").isNullOrBlank()) { "You have already booked." }
+            val replacement = candidates.asSequence().map { tx.get(it) }.firstOrNull {
+                it.exists() && it.getString("status") == "Lost" &&
+                        it.getString("entrantID") == it.id && it.id != userId &&
+                        it.getString("reservationId").isNullOrBlank()
+            }
+            val count = requireNotNull(roundDoc.getLong("winnerCount")) { "Winner count unavailable." }
+            check(count > 0 && count <= round.numberOfWinners.toLong()) { "Invalid winner count." }
+            tx.update(entryRef, "status", "Declined")
+            if (replacement != null) tx.update(replacement.reference, "status", "Won")
+            tx.update(roundRef, "winnerCount", if (replacement == null) count - 1 else count)
+        }.await()
+    }
 }
-

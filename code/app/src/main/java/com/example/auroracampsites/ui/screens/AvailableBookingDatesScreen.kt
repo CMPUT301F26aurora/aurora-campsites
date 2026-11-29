@@ -2,6 +2,7 @@ package com.example.auroracampsites.ui.screens
 
 /*
  * User Story:
+ * US 01.04.03 - Decline an unclaimed winning spot
  * US 1.4.1 - View available booking dates
  * after receiving a winning lottery status.
  *
@@ -24,6 +25,8 @@ import com.example.auroracampsites.data.session.UserSession
 import com.example.auroracampsites.data.repository.WaitListRepository
 import com.example.auroracampsites.data.repository.CampsiteRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,10 +42,13 @@ private enum class LotteryResult {
     WIN,
     LOSE,
     WAITING,
+    DECLINED,
     UNKNOWN
 }
 
 private data class LotteryStatusData(
+    val lotteryId: String,
+    val canDecline: Boolean,
     val number: String,
     val lotteryName: String,
     val campsiteId: String,
@@ -70,6 +76,38 @@ fun AvailableBookingDatesScreen(
     var error by remember(userId) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
 
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<LotteryStatusData?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    pending?.let { item ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) pending = null },
+            title = { Text("Decline Reservation?") },
+            text = { Text("You will give up your winning spot. This cannot be undone.") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            waitListRepository.declineWin(item.campsiteId, userId, item.lotteryId)
+                            message = "Winning spot declined successfully."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = e.message ?: "Unable to decline."
+                        } finally {
+                            busy = false
+                            pending = null
+                            refresh++
+                        }
+                    }
+                }) { Text("Decline") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("Keep spot") } }
+        )
+    }
+
     LaunchedEffect(userId, refresh) {
         isLoading = true
         error = ""
@@ -82,9 +120,14 @@ fun AvailableBookingDatesScreen(
                     "Won" -> LotteryResult.WIN
                     "Lost" -> LotteryResult.LOSE
                     "Waiting" -> LotteryResult.WAITING
+                    "Declined" -> LotteryResult.DECLINED
                     else -> LotteryResult.UNKNOWN
                 }
                 LotteryStatusData(
+                    lotteryId = lottery.id,
+                    canDecline = result == LotteryResult.WIN && entry.reservationId.isBlank() &&
+                            campsite != null && campsite.activeLotteryId == lottery.id && lottery.status == "DRAWN" &&
+                            !LocalDate.now().isAfter(LocalDate.parse(lottery.bookingEnd)),
                     number = "${index + 1}.",
                     lotteryName = (campsite?.name ?: "Campsite no longer available") + " (${lottery.registrationStart})",
                     campsiteId = id,
@@ -154,7 +197,8 @@ fun AvailableBookingDatesScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        OutlinedButton(onClick = { refresh++ }, enabled = !isLoading) { Text("Refresh") }
+        OutlinedButton(onClick = { refresh++ }, enabled = !isLoading && !busy) { Text("Refresh") }
+        if (message.isNotBlank()) Text(message)
         if (isLoading) {
             CircularProgressIndicator()
         } else if (error.isNotEmpty()) {
@@ -172,6 +216,8 @@ fun AvailableBookingDatesScreen(
                 lotteries.forEachIndexed { index, lottery ->
                     LotteryStatusItem(
                         lottery = lottery,
+                        onDecline = { pending = lottery },
+                        busy = busy,
                         onSeeDetails = {
                             onSeeDetails(lottery.campsiteId)
                         }
@@ -192,7 +238,9 @@ fun AvailableBookingDatesScreen(
 @Composable
 private fun LotteryStatusItem(
     lottery: LotteryStatusData,
-    onSeeDetails: () -> Unit
+    onSeeDetails: () -> Unit,
+    onDecline: () -> Unit,
+    busy: Boolean
 ) {
     Column(
         modifier = Modifier
@@ -260,6 +308,7 @@ private fun LotteryStatusItem(
                         append("WAITING")
                     }
                 }
+                LotteryResult.DECLINED -> append("DECLINED")
                 LotteryResult.UNKNOWN -> append("Unknown status")
             }
         }
@@ -294,6 +343,12 @@ private fun LotteryStatusItem(
                         color = Color.Black
                     )
                 }
+            }
+        }
+
+        if (lottery.canDecline) {
+            OutlinedButton(onClick = onDecline, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Decline Reservation")
             }
         }
 
