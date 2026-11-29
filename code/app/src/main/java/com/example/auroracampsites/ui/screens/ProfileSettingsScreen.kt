@@ -4,6 +4,7 @@ package com.example.auroracampsites.ui.screens
 - User Stories:
 - US 01.07.03 - Update profile information.
 - US 01.08.01 - Delete user profile.
+- US 01.10.01 - Opt out of receiving notifications.
  *
 - Description:
 - Allows users to update their profile picture,
@@ -75,6 +76,7 @@ fun ProfileManagementScreen(
     var message by remember { mutableStateOf("") }
     var retry by remember { mutableStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
+    var notificationConfirmation by remember(userId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(userId, retry) {
         loading = true
@@ -93,13 +95,28 @@ fun ProfileManagementScreen(
         message = ""
         scope.launch {
             try {
-                user = repository.updateProfileField(userId, field, value)
+                val updated = repository.updateProfileField(userId, field, value)
+                user = updated
                 message = "Profile updated."
+                if (field == "notificationsEnabled") {
+                    notificationConfirmation = if (updated.notificationsEnabled)
+                        "You have turned notifications back on!"
+                    else "You have opted out of notifications!"
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = "Unable to update profile. Please retry." }
             finally { busy = false }
         }
     }
+    notificationConfirmation?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = { notificationConfirmation = null },
+            title = { Text("Notification Settings") },
+            text = { Text(confirmation) },
+            confirmButton = { Button(onClick = { notificationConfirmation = null }) { Text("OK") } }
+        )
+    }
+
     if (loading || profile == null) {
         Column(modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (loading) CircularProgressIndicator() else {

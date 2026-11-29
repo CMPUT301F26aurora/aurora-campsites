@@ -1,6 +1,15 @@
 package com.example.auroracampsites.ui.screens
 
 import android.util.Log
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -75,6 +84,7 @@ fun CampsiteDetailsScreen(
     val hasLostLottery = statusLoaded && waitListStatus == "Lost"
     var showLeaveConfirmation by remember(campsite.id) { mutableStateOf(false) }
     var showReservationDialog by remember(campsite.id) { mutableStateOf(false) }
+    var hasAcceptedRules by remember(campsite.id, showReservationDialog) { mutableStateOf(false) }
     var selectedBookingDate by remember(campsite.id) {
         mutableStateOf(campsite.availableDates.firstOrNull { it !in campsite.bookedDates } ?: "")
     }
@@ -371,6 +381,60 @@ fun CampsiteDetailsScreen(
                             .fillMaxWidth()
                             .testTag("reservationDateInput")
                     )
+                    // US 02.11.01: Display campsite rules dynamically from Firestore
+                    Text(
+                        text = "Campsite Rules & Policies",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+
+                    Surface(
+                        tonalElevation = 2.dp,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp, max = 140.dp)
+                            .testTag("campsiteRulesBox")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = campsite.rules.ifBlank { "No specific campsite rules provided by the owner." },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "Cancellation policy: " + campsite.cancellationPolicy.ifBlank { "Not specified." },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = hasAcceptedRules,
+                                enabled = !isBookingSubmitting,
+                                role = Role.Checkbox,
+                                onValueChange = { hasAcceptedRules = it }
+                            )
+                            .padding(vertical = 4.dp)
+                            .testTag("acceptRulesRow")
+                    ) {
+                        Checkbox(
+                            checked = hasAcceptedRules,
+                            onCheckedChange = null,
+                            modifier = Modifier.testTag("acceptRulesCheckbox")
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "I have read and agree to the campsite rules and policies.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     if (bookingError.isNotEmpty()) {
                         Text(bookingError, color = MaterialTheme.colorScheme.error)
                     }
@@ -379,7 +443,9 @@ fun CampsiteDetailsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (!hasWonLottery || isWaitListLoading) {
+                        if (!hasAcceptedRules) {
+                            bookingError = "Please accept the campsite rules and policies."
+                        } else if (!hasWonLottery || isWaitListLoading) {
                             bookingError = "You must win the lottery before booking."
                         } else if (campsite.id.isBlank() ||
                             selectedBookingDate !in campsite.availableDates ||
@@ -430,7 +496,7 @@ fun CampsiteDetailsScreen(
                             }
                         }
                     },
-                    enabled = !isBookingSubmitting && !isBookingConfirmed,
+                    enabled = hasAcceptedRules && !isBookingSubmitting && !isBookingConfirmed,
                     modifier = Modifier.testTag("confirmBookingButton")
                 ) {
                     Text(if (isBookingSubmitting) "Booking..." else "Confirm Booking")
