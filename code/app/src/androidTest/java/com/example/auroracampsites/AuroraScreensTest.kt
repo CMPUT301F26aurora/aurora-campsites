@@ -12,11 +12,15 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.navigation.compose.rememberNavController
 import com.example.auroracampsites.ui.screens.*
 import com.example.auroracampsites.data.models.*
@@ -497,6 +501,41 @@ class AuroraScreensTest {
             .performScrollTo()
             .assertExists()
     }
+    // US 02.11.01 - Confirm campsite rules and policies
+    @Test
+    fun campsiteDetails_rulesConfirmationRequiredBeforeBooking() {
+        composeRule.setContent {
+            val navController = rememberNavController()
+            CampsiteDetailsScreen(
+                navController = navController,
+                campsite = Campsite(
+                    name = "Test Campground",
+                    location = "Edmonton, Alberta",
+                    description = "WiFi, showers",
+                    maxOccupancy = 6,
+                    price = 45.0,
+                    rules = "Quiet hours 10 PM - 7 AM. Fires in fire pits only.",
+                    isWinner = true
+                )
+            )
+        }
 
+        // Open the booking / rules confirmation dialog
+        composeRule.onNodeWithTag("claimReservationButton")
+            .performClick()
+
+        // Verify the campsite's rules and policies are displayed
+        composeRule.onNodeWithText("Quiet hours 10 PM - 7 AM. Fires in fire pits only.", substring = true)
+            .assertExists()
+
+        // Confirm Booking button should be disabled until the user checks the acknowledgment box
+        val confirmButton = composeRule.onNodeWithTag("confirmBookingButton")
+        confirmButton.assertIsNotEnabled()
+
+        // Check the confirmation checkbox and verify Confirm Booking becomes enabled
+        composeRule.onNode(isToggleable())
+            .performClick()
+        confirmButton.assertIsEnabled()
+    }
     
 }
