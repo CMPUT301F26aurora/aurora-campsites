@@ -29,6 +29,17 @@ import com.example.auroracampsites.data.models.Campsite
 import com.example.auroracampsites.data.models.Reservation
 import com.example.auroracampsites.data.repository.ReservationRepo
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 
 /**
  * Role/Pattern: Composable UI Screen (View) for displaying detailed campsite information.
@@ -58,6 +69,7 @@ fun CampsiteDetailsScreen(
     // US 01.03.01 - Win Notification & Reservation States
     var hasWonLottery by remember(campsite.id) { mutableStateOf(campsite.isWinner) }
     var showReservationDialog by remember { mutableStateOf(false) }
+    var hasAcceptedRules by remember(campsite.id, showReservationDialog) { mutableStateOf(false) }
 
     // FIXED: Use a String instead of passing the whole List<String>
     var selectedBookingDate by remember(campsite.id) { mutableStateOf(campsite.availableDates.firstOrNull() ?: "") }
@@ -291,16 +303,16 @@ fun CampsiteDetailsScreen(
         )
     }
 
-    // US 01.03.01 - Reservation Confirmation Dialog
+    // US 01.03.01 & US 02.11.01 - Reservation Confirmation Dialog
     if (showReservationDialog) {
         AlertDialog(
             onDismissRequest = { showReservationDialog = false },
-            title = { Text("Select Reservation Date") },
+            title = { Text("Confirm Reservation") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Selected Campsite: ${campsite.name}")
                     Text("Price: $${campsite.price} / night")
-                    Spacer(modifier = Modifier.height(8.dp))
+
                     TextField(
                         value = selectedBookingDate,
                         onValueChange = { newValue -> selectedBookingDate = newValue },
@@ -309,6 +321,58 @@ fun CampsiteDetailsScreen(
                             .fillMaxWidth()
                             .testTag("reservationDateInput")
                     )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // US 02.11.01: Display campsite rules dynamically from Firestore
+                    Text(
+                        text = "Campsite Rules & Policies",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+
+                    Surface(
+                        tonalElevation = 2.dp,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp, max = 140.dp)
+                            .testTag("campsiteRulesBox")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = campsite.rules.ifBlank { "No specific campsite rules provided by the owner." },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = hasAcceptedRules,
+                                role = Role.Checkbox,
+                                onValueChange = { hasAcceptedRules = it }
+                            )
+                            .padding(vertical = 4.dp)
+                            .testTag("acceptRulesRow")
+                    ) {
+                        Checkbox(
+                            checked = hasAcceptedRules,
+                            onCheckedChange = null,
+                            modifier = Modifier.testTag("acceptRulesCheckbox")
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "I have read and agree to the campsite rules and policies.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -316,7 +380,6 @@ fun CampsiteDetailsScreen(
                     onClick = {
                         isBookingConfirmed = true
                         showReservationDialog = false
-
                         coroutineScope.launch {
                             val newReservation = Reservation(
                                 userId = currentUserId,
@@ -337,6 +400,7 @@ fun CampsiteDetailsScreen(
                             navController.navigate("booking_confirmation")
                         }
                     },
+                    enabled = hasAcceptedRules,
                     modifier = Modifier.testTag("confirmBookingButton")
                 ) {
                     Text("Confirm Booking")
@@ -352,4 +416,5 @@ fun CampsiteDetailsScreen(
             }
         )
     }
+
 }
