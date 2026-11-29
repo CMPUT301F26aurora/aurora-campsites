@@ -106,7 +106,9 @@ fun ReservationManagementScreen(
                         try {
                             repository.cancelUserReservation(selected.id, userId)
                             records = records.map { if (it.id == selected.id) it.copy(status = "CANCELLED") else it }
+                            val selectedId = selected.id
                             selectedReservation = null
+                            navController.navigate("booking_cancellation/${android.net.Uri.encode(selectedId)}")
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { error = "Unable to cancel reservation. Please retry." }
                         finally { busy = false }

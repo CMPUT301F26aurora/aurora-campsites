@@ -40,6 +40,7 @@ import com.example.auroracampsites.data.models.User
 import com.example.auroracampsites.data.repository.CampsiteRepository
 import com.example.auroracampsites.data.repository.UserRepository
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 /*
@@ -82,6 +83,8 @@ fun HalfwayCheckpointScreen(
     var accessError by remember { mutableStateOf("") }
     var retry by remember { mutableStateOf(0) }
     val isAdmin = currentUser?.role == UserRole.ADMIN
+    //val isAdmin = true //For debug only.
+
     LaunchedEffect(currentOwnerId, retry) {
         loading = true
         currentUser = null
@@ -92,10 +95,13 @@ fun HalfwayCheckpointScreen(
             val user = userRepository.getOrCreateUser(currentOwnerId)
             currentUser = user
             if (mode != "owner" && user.role == UserRole.ADMIN) profiles = userRepository.getAllUsers()
+            //if (true) profiles = userRepository.getAllUsers() //for debug purposes!
             loading = false
             if (mode == "admin" && user.role != UserRole.ADMIN) return@LaunchedEffect
             val flow = if (mode != "owner" && user.role == UserRole.ADMIN) campsiteRepository.getCampsitesRealtime()
             else campsiteRepository.getOwnerCampsitesRealtime(currentOwnerId)
+            //if (mode == "admin" && !isAdmin) return@LaunchedEffect
+            //val flow = campsiteRepository.getCampsitesRealtime()//for debug purposes!
             flow.collectLatest { campsites = it }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
