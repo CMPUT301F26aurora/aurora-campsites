@@ -42,9 +42,11 @@ import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.User
 import androidx.compose.ui.platform.LocalContext
 import com.example.auroracampsites.data.session.UserSession
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import com.example.auroracampsites.data.repository.UserRepository
 
@@ -75,40 +77,49 @@ fun ProfileManagementScreen(
     val context = LocalContext.current
     val userId = remember(context) { UserSession.getCurrentUserId(context) }
     val repository = remember { UserRepository() }
+    val db = remember { FirebaseFirestore.getInstance() }
     val scope = rememberCoroutineScope()
-    var user by remember(userId) { mutableStateOf<User?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var user by remember(userId) { mutableStateOf(currentUser) }
+    var loading by remember { mutableStateOf(currentUser == null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var retry by remember { mutableStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
 
     LaunchedEffect(userId, retry) {
+        if (currentUser != null && retry == 0) {
+            user = currentUser
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         message = ""
         try {
-            user = repository.getOrCreateUser(userId)
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { message = "Unable to load profile." }
-        finally { loading = false }
+            val snap = db.collection("users").document(userId).get().await()
+            val loaded = snap.toObject(User::class.java)?.copy(id = snap.id)
+            if (loaded != null) {
+                user = loaded
+            } else {
+                val created = User(id = userId)
+                repository.addUser(created)
+                user = created
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message = "Unable to load profile."
+        } finally {
+            loading = false
+        }
     }
 
     val profile = user
-    fun update(field: String, value: Any) {
-        if (busy) return
-        busy = true
-        message = ""
-        scope.launch {
-            try {
-                user = repository.updateProfileField(userId, field, value)
-                message = "Profile updated."
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = "Unable to update profile. Please retry." }
-            finally { busy = false }
-        }
-    }
     if (loading || profile == null) {
-        Column(modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Column(
+            modifier.fillMaxSize().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             if (loading) CircularProgressIndicator() else {
                 Text(message)
                 Button(onClick = { retry++ }) { Text("Retry") }
@@ -124,13 +135,13 @@ fun ProfileManagementScreen(
                 if (!busy) {
                     busy = true
                     message = ""
-                    scope.launch {
-                        try {
-                            repository.deleteProfile(userId)
-                            navController.popBackStack()
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { message = "Unable to delete profile." }
-                        finally { busy = false }
+                    try {
+                        repository.deleteUser(profile)
+                        navController.popBackStack()
+                    } catch (e: Exception) {
+                        message = "Unable to delete profile."
+                    } finally {
+                        busy = false
                     }
                 }
             },
@@ -141,12 +152,80 @@ fun ProfileManagementScreen(
             navController = navController,
             modifier = modifier,
             profile = ProfileSettingsData(profile.username, profile.email, profile.phoneNumber),
-            onUpdateName = { update("username", it) },
-            onUpdateEmail = { update("email", it) },
-            onUpdatePhone = { update("phoneNumber", it) },
+            onUpdateName = { newName ->
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            repository.updateUserUsername(profile, newName)
+                            user = profile.copy(username = newName)
+                            message = "Profile updated."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = "Unable to update profile. Please retry."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+            onUpdateEmail = { newEmail ->
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            repository.updateUserEmail(profile, newEmail)
+                            user = profile.copy(email = newEmail)
+                            message = "Profile updated."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = "Unable to update profile. Please retry."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+            onUpdatePhone = { newPhone ->
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            repository.updateUserPhoneNumber(profile, newPhone)
+                            user = profile.copy(phoneNumber = newPhone)
+                            message = "Profile updated."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = "Unable to update profile. Please retry."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
             onBack = { if (!busy) navController.popBackStack() },
             onAppPolicy = { if (!busy) navController.navigate("app_policy") },
-            onNotificationOptOut = { update("notificationsEnabled", !profile.notificationsEnabled) },
+            onNotificationOptOut = {
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            repository.updateUserNotifs(profile)
+                            user = profile.copy(notificationsEnabled = !profile.notificationsEnabled)
+                            message = "Profile updated."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = "Unable to update profile. Please retry."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
             onDeleteClick = { deleting = true; message = "" },
             busy = busy,
             backendMessage = message,

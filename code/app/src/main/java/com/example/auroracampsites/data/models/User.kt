@@ -29,4 +29,3 @@ data class User(
     val role: UserRole = UserRole.USER,
     val notificationsEnabled: Boolean = true
 )
-

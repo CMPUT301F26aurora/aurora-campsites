@@ -142,6 +142,8 @@ fun HomeScreen(navController: NavController) {
                         navController
                     )
 
+                    HomeLink("Notifications","notifications",navController)
+
                     HorizontalDivider()
 
                     Text(
