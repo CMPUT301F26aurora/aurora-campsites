@@ -1,6 +1,7 @@
 package com.example.auroracampsites.ui.screens
 
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -23,7 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Campsite
 import com.example.auroracampsites.data.models.Reservation
+import com.example.auroracampsites.data.models.generateQRCode
 import com.example.auroracampsites.data.repository.ReservationRepo
 import com.example.auroracampsites.data.repository.UserRepository
 import com.example.auroracampsites.data.repository.WaitListRepository
@@ -81,6 +86,18 @@ fun CampsiteDetailsScreen(
     var isBookingConfirmed by remember(campsite.id) { mutableStateOf(false) }
     var isBookingSubmitting by remember(campsite.id) { mutableStateOf(false) }
     var bookingError by remember(campsite.id) { mutableStateOf("") }
+    var showQRCode by remember { mutableStateOf(false) }
+
+    val qrCodeInfo ="""
+        Campsite Name: ${campsite.name}
+        Location: ${campsite.location}
+        Rating: ${campsite.rating}
+        Max Occupancy: ${campsite.maxOccupancy}
+        Description: ${campsite.description}
+        Amenities: ${campsite.amenities}
+        
+        Don't wait: Book today with Aurora Campsites!
+    """.trimIndent() //for the qr code
 
     LaunchedEffect(campsite.id, currentUserId, refreshCount) {
         isWaitListLoading = true
@@ -250,6 +267,40 @@ fun CampsiteDetailsScreen(
                 onClick = { refreshCount++ },
                 enabled = !isWaitListLoading && !isWaitListSubmitting && !isBookingSubmitting
             ) { Text("Refresh lottery status") }
+        }
+
+        //Button to show QR Code
+        Button(
+            onClick = {showQRCode = true},
+            modifier = Modifier.testTag("qrCodeButton")
+        ) {
+            Text("View QR Code")
+        }
+
+        //shows QR Code Card
+        if (showQRCode){
+            val qrCodeBitmap = remember(qrCodeInfo){
+                generateQRCode(qrCodeInfo)
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qrCodeCard")
+            ){
+                Column(modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally){
+                    Text(text="The QR code for this campsites details:",
+                        fontSize = 18.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Image(
+                        bitmap = qrCodeBitmap.asImageBitmap(),
+                        contentDescription = "Generated QR Campsite Code",
+                        modifier = Modifier.size(150.dp)
+                    )
+                }
+            }
         }
 
         // US 01.03.01 & US 01.03.02: Lottery Result Notifications ---

@@ -81,6 +81,43 @@ class AuroraScreensTest {
         }
     }
 
+    @Test
+    fun bookingCancellation_buttonsWork(){
+        var notificationClicked = false
+        var csvClicked = false
+
+        composeRule.setContent {
+            val navController = rememberNavController()
+            BookingConfirmationScreen(
+                navController = navController,
+                onSendNotification = {
+                    notificationClicked = true
+                },
+                onDownloadCsv = {
+                    csvClicked = true
+                }
+            )
+        }
+
+        // Test notification button
+        composeRule.onNodeWithText("Send a Notification")
+            .performClick()
+
+        // Test CSV download button
+        composeRule.onNodeWithText("Download as CSV")
+            .performClick()
+
+        // Test reservations button (navigates via navController)
+        composeRule.onNodeWithText("View Reservations")
+            .performClick()
+
+        // Verify callbacks were triggered
+        composeRule.runOnIdle {
+            assertTrue(notificationClicked)
+            assertTrue(csvClicked)
+        }
+    }
+
     // US 01.13.01 - Leave a campsite review
     @Test
     fun leaveReview_submitReviewWorks() {

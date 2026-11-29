@@ -61,4 +61,5 @@ dependencies {
     implementation("com.google.maps.android:maps-compose:4.3.3")
     implementation("androidx.compose.material3:material3:1.2.0")
     implementation("androidx.compose.material:material-icons-extended:1.6.0")
+    implementation("com.google.zxing:core:3.5.3")
 }

@@ -36,9 +36,10 @@ fun BookingConfirmationScreen(
     onSendNotification: (() -> Unit)? = null,
     onDownloadCsv: (() -> Unit)? = null,
     reservationId: String = ""
-) {
+)
+{
     val context = LocalContext.current
-    val repository = remember { ReservationRepo() }
+    val repository = remember { ReservationRepo() } //reservation repository
     val scope = rememberCoroutineScope()
     var reservation by remember(reservationId) { mutableStateOf<Reservation?>(null) }
     var loading by remember(reservationId) { mutableStateOf(true) }
