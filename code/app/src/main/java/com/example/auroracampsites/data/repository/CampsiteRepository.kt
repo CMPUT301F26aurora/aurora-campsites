@@ -94,7 +94,7 @@ class CampsiteRepository {
         val reservations = db.collection("reservations").whereEqualTo("campsiteId", campsite.id)
             .get(com.google.firebase.firestore.Source.SERVER).await()
         check(reservations.documents.none {
-            it.getString("status") != "CANCELLED" &&
+            it.getString("status") !in listOf("CANCELLED", "REJECTED") &&
                     (runCatching { java.time.LocalDate.parse(it.getString("endDate")) }.getOrNull()
                         ?.isBefore(java.time.LocalDate.now()) != true)
         }) { "This campsite has active reservations." }

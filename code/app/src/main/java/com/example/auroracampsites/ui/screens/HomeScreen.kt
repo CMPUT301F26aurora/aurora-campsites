@@ -224,6 +224,12 @@ fun OwnerMenuScreen(navController: NavController) {
                 "owner_lotteries",
                 navController
             )
+            // US 02.08.01 - Manage and reject reservations
+            HomeLink(
+                "Manage Reservations",
+                "owner_reservations",
+                navController
+            )
 
             TextButton(
                 onClick = { navController.popBackStack() },

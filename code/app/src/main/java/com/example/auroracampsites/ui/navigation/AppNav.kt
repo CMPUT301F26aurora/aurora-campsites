@@ -122,6 +122,10 @@ fun AppNav() {
         composable("owner_menu") {
             OwnerMenuScreen(navController)
         }
+        // US 02.08.01 - Owner rejects reservations
+        composable("owner_reservations") {
+            OwnerReservationsScreen(navController)
+        }
         composable("owner_lotteries") {
             HalfwayCheckpointScreen(navController = navController, mode = "owner")
         }
