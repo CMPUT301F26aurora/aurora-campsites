@@ -2,6 +2,7 @@ package com.example.auroracampsites.data.repository
 
 import com.example.auroracampsites.data.models.WaitList
 import com.example.auroracampsites.data.models.Lottery
+import com.example.auroracampsites.data.models.memberSiteIds
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -17,7 +18,7 @@ class WaitListRepository(private val db: FirebaseFirestore = FirebaseFirestore.g
         if (site.getBoolean("isDeleted") == true || site.getBoolean("deleted") == true) return null
         val id = site.getString("activeLotteryId")?.takeIf { it.isNotBlank() } ?: return null
         val lottery = lotteryRef(id).get().await().toObject(Lottery::class.java)?.copy(id = id)
-        return lottery?.takeIf { it.campsiteId == campsiteId }
+        return lottery?.takeIf { campsiteId in it.memberSiteIds() }
     }
 
     fun registrationOpen(lottery: Lottery): Boolean {
@@ -45,7 +46,7 @@ class WaitListRepository(private val db: FirebaseFirestore = FirebaseFirestore.g
             val round = requireNotNull(tx.get(roundRef).toObject(Lottery::class.java))
             val entry = tx.get(entryRef)
             check(site.getBoolean("isDeleted") != true && site.getBoolean("deleted") != true) { "Campsite removed." }
-            check(site.getString("activeLotteryId") == lotteryId && round.campsiteId == campsiteId)
+            check(site.getString("activeLotteryId") == lotteryId && campsiteId in round.memberSiteIds())
             check(registrationOpen(round)) { "Registration is closed." }
             if (join && !entry.exists()) {
                 tx.set(entryRef, WaitList(userId, userId, Timestamp.now(), "Waiting"))
@@ -64,7 +65,7 @@ class WaitListRepository(private val db: FirebaseFirestore = FirebaseFirestore.g
         require(userId.isNotBlank())
         val id = lotteryId ?: getActiveLottery(campsiteId)?.id ?: return null
         val round = lotteryRef(id).get().await()
-        if (round.getString("campsiteId") != campsiteId) return null
+        if (campsiteId !in (round.toObject(Lottery::class.java)?.memberSiteIds() ?: emptyList())) return null
         val doc = lotteryRef(id).collection("waitlist").document(userId).get().await()
         return doc.toObject(WaitList::class.java)?.copy(id = doc.id)
     }
@@ -98,7 +99,7 @@ class WaitListRepository(private val db: FirebaseFirestore = FirebaseFirestore.g
             val round = requireNotNull(roundDoc.toObject(Lottery::class.java))
             val entry = tx.get(entryRef)
             check(site.exists() && site.getBoolean("deleted") != true && site.getBoolean("isDeleted") != true)
-            check(site.getString("activeLotteryId") == lotteryId && round.campsiteId == campsiteId && round.ownerId == site.getString("ownerID")) { "Lottery is no longer active." }
+            check(site.getString("activeLotteryId") == lotteryId && campsiteId in round.memberSiteIds() && round.ownerId == site.getString("ownerID")) { "Lottery is no longer active." }
             check(round.status == "DRAWN" && !LocalDate.now().isAfter(LocalDate.parse(round.bookingEnd))) { "Lottery is closed." }
             check(entry.getString("entrantID") == userId && entry.getString("status") == "Won") { "No winning entry." }
             check(entry.getString("reservationId").isNullOrBlank()) { "You have already booked." }

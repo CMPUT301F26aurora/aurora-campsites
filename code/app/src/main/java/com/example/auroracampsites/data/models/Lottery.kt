@@ -10,5 +10,9 @@ data class Lottery(
     val bookingStart: String = "",
     val bookingEnd: String = "",
     val numberOfWinners: Int = 0,
-    val status: String = "REGISTRATION"
+    val status: String = "REGISTRATION",
+    val campsiteIds: List<String> = emptyList()
 )
+
+/** Supports legacy single-site rounds. */
+fun Lottery.memberSiteIds(): List<String> = (listOf(campsiteId) + campsiteIds).filter { it.isNotBlank() }.distinct()

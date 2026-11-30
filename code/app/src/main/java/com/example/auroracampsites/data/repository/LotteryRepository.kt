@@ -1,6 +1,7 @@
 package com.example.auroracampsites.data.repository
 
 import com.example.auroracampsites.data.models.Lottery
+import com.example.auroracampsites.data.models.memberSiteIds
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
@@ -18,10 +19,13 @@ class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.ge
         require(bookingStart.isAfter(end)) { "Booking must start after registration ends." }
         require(!bookingEnd.isBefore(bookingStart)) { "Invalid booking period." }
         require(!end.isBefore(LocalDate.now())) { "Registration has already ended." }
-        val campsiteRef = db.collection("campsites").document(lottery.campsiteId)
+        val ids = lottery.memberSiteIds()
+        require(ids.size in 1..100)
+        val campsiteRefs = ids.map { db.collection("campsites").document(it) }
         val lotteryRef = db.collection("lotteries").document()
         db.runTransaction { transaction ->
-            val campsite = transaction.get(campsiteRef)
+            val sites = campsiteRefs.map { transaction.get(it) }
+            sites.forEach { campsite ->
             check(campsite.getBoolean("isDeleted") != true && campsite.getBoolean("deleted") != true) { "Campsite removed." }
             check(campsite.exists() && campsite.getString("ownerID") == lottery.ownerId) {
                 "Only the campsite owner can create a lottery."
@@ -29,8 +33,9 @@ class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.ge
             check(campsite.getString("activeLotteryId").isNullOrBlank()) {
                 "This campsite already has an active lottery."
             }
-            transaction.set(lotteryRef, lottery.copy(id = lotteryRef.id, status = "REGISTRATION"))
-            transaction.update(campsiteRef, mapOf("activeLotteryId" to lotteryRef.id, "hasActiveLottery" to true))
+            }
+            transaction.set(lotteryRef, lottery.copy(id = lotteryRef.id, status = "REGISTRATION", campsiteIds = ids))
+            campsiteRefs.forEach { transaction.update(it, mapOf("activeLotteryId" to lotteryRef.id, "hasActiveLottery" to true)) }
         }.await()
         return lotteryRef.id
     }
@@ -57,7 +62,7 @@ class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.ge
             val round = requireNotNull(snapshot.toObject(Lottery::class.java))
             check(site.getBoolean("isDeleted") != true && site.getBoolean("deleted") != true) { "Campsite removed." }
             check(site.getString("ownerID") == ownerId && round.ownerId == ownerId &&
-                    round.campsiteId == campsiteId && site.getString("activeLotteryId") == lotteryId) {
+                    campsiteId in round.memberSiteIds() && site.getString("activeLotteryId") == lotteryId) {
                 "Only the current campsite owner can draw this lottery."
             }
             check(round.status == "REGISTRATION") { "Lottery has already been drawn." }
@@ -87,14 +92,15 @@ class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.ge
             val round = requireNotNull(tx.get(roundRef).toObject(Lottery::class.java))
             check(site.exists() && site.getBoolean("isDeleted") != true && site.getBoolean("deleted") != true) { "Campsite removed." }
             check(site.getString("ownerID") == ownerId && round.ownerId == ownerId &&
-                    round.campsiteId == campsiteId && site.getString("activeLotteryId") == lotteryId) {
+                    campsiteId in round.memberSiteIds() && site.getString("activeLotteryId") == lotteryId) {
                 "Only the current campsite owner can close this lottery."
             }
             check(round.status in setOf("REGISTRATION", "DRAWN")) { "Lottery is not open." }
             check(LocalDate.now().isAfter(LocalDate.parse(round.bookingEnd))) { "Booking period has not ended." }
+            val sites = round.memberSiteIds().map { tx.get(db.collection("campsites").document(it)) }
+            check(sites.all { it.exists() && it.getString("ownerID") == ownerId && it.getString("activeLotteryId") == lotteryId }) { "Lottery membership changed." }
             tx.update(roundRef, mapOf("status" to "CLOSED", "closedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
-            tx.update(siteRef, mapOf("activeLotteryId" to "", "hasActiveLottery" to false))
+            sites.forEach { tx.update(it.reference, mapOf("activeLotteryId" to "", "hasActiveLottery" to false)) }
         }.await()
     }
 }
-

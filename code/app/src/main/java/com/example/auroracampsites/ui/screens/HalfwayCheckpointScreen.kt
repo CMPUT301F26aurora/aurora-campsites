@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import com.example.auroracampsites.data.models.memberSiteIds
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -112,6 +114,7 @@ fun HalfwayCheckpointScreen(
 
     // Stores the campsite currently selected for creating a lottery.
     var selectedCampsiteId by remember { mutableStateOf("") }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
 
     // Lottery form inputs (YYYY-MM-DD)
     var registrationStart by remember { mutableStateOf("") }
@@ -251,6 +254,7 @@ fun HalfwayCheckpointScreen(
                         Button(
                             onClick = {
                                 selectedCampsiteId = campsite.id
+                                selectedIds = setOf(campsite.id)
                                 formError = ""
                                 page = "lottery"
                             },
@@ -278,6 +282,7 @@ fun HalfwayCheckpointScreen(
                             val registrationEndDate = runCatching { java.time.LocalDate.parse(active.registrationEnd) }.getOrNull()
                             val expired = end != null && today.isAfter(end)
                             Text("Lottery status: ${active.status}")
+                            Text("Campsites: " + active.memberSiteIds().joinToString { id -> campsites.firstOrNull { it.id == id }?.name ?: id })
                              if (active.status in listOf("REGISTRATION", "DRAWN")) {
                                  CommunicationButton("Notify Waitlist") { body ->
                                      val count = com.example.auroracampsites.data.repository.CommunicationRepository().notifyWaitlist(currentOwnerId, active.id, body)
@@ -327,7 +332,15 @@ fun HalfwayCheckpointScreen(
             "lottery" -> {
                 // US 02.04.01: list selected campsite in a lottery.
                 DemoHeading("Create Lottery")
-                Text("Campsite: ${selectedCampsite?.name ?: "Not found"}")
+                Text("Select campsites for this lottery")
+                campsites.filter { it.ownerID == currentOwnerId && it.activeLotteryId.isBlank() }.forEach { site ->
+                    Row {
+                        Checkbox(checked = site.id in selectedIds, enabled = !creatingLottery && site.id != selectedCampsiteId, onCheckedChange = { checked ->
+                            selectedIds = if (checked) selectedIds + site.id else selectedIds - site.id
+                        })
+                        Text(site.name)
+                    }
+                }
 
                 // US 02.04.03: Registration period.
                 DemoHeading("Registration Period")
@@ -363,6 +376,7 @@ fun HalfwayCheckpointScreen(
                         if (formError.isEmpty() && selectedCampsite != null && winners != null) {
                             val configuration = Lottery(
                                 campsiteId = selectedCampsite.id,
+                                campsiteIds = selectedIds.toList(),
                                 ownerId = currentOwnerId,
                                 registrationStart = registrationStart,
                                 registrationEnd = registrationEnd,
@@ -397,7 +411,7 @@ fun HalfwayCheckpointScreen(
                 Text("The lottery has been saved to Firebase Firestore.")
                 createdLottery?.let { lottery ->
                     Text("Lottery ID: ${lottery.id}")
-                    Text("Campsite ID: ${lottery.campsiteId}")
+                    Text("Campsites: ${lottery.memberSiteIds().joinToString()}")
                     Text("Registration: ${lottery.registrationStart} to ${lottery.registrationEnd}")
                     Text("Booking: ${lottery.bookingStart} to ${lottery.bookingEnd}")
                     Text("Number of winners: ${lottery.numberOfWinners}")
