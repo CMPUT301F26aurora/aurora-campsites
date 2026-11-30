@@ -144,6 +144,7 @@ fun RegisterCampsiteScreen(
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = { imagePicker.launch("image/*") },
+                        enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
                         Text(if (selectedImage == null) "Choose Image" else "Image Selected", fontSize = 12.sp)
@@ -220,6 +221,7 @@ fun RegisterCampsiteScreen(
                                         .map { it.trim() }
                                         .filter { it.isNotEmpty() }
                                         .distinct(),
+                                    imageBase64 = selectedImage?.let { encodePhoto(context, it, 800) } ?: "",
                                     ownerID = currentOwnerId
                                 )
 

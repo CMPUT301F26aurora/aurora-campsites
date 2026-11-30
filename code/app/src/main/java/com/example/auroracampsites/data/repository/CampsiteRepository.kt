@@ -122,7 +122,8 @@ class CampsiteRepository {
         }.await()
     }
     /** Updates editable fields without overwriting reservation or lottery state. */
-    suspend fun updateOwnerCampsite(ownerId: String, campsite: Campsite) {
+    suspend fun updateOwnerCampsite(ownerId: String, campsite: Campsite, replacementImage: String? = null) {
+        require(replacementImage == null || replacementImage.length <= 204800)
         require(ownerId.isNotBlank() && campsite.id.isNotBlank())
         val ref = campsitesRef.document(campsite.id)
         db.runTransaction { transaction ->
@@ -136,7 +137,7 @@ class CampsiteRepository {
                 "price" to campsite.price, "availableDates" to campsite.availableDates,
                 "cancellationPolicy" to campsite.cancellationPolicy, "rules" to campsite.rules,
                 "amenities" to campsite.amenities
-            ))
+            ) + (replacementImage?.let { mapOf("imageBase64" to it) } ?: emptyMap()))
         }.await()
     }
 }

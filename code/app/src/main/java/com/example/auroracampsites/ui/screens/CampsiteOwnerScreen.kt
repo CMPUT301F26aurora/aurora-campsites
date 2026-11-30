@@ -81,6 +81,10 @@ fun CampsiteOwnerScreen(
     var cancellationPolicy by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    var replacementUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) replacementUri = uri }
 
     val selectedCampsite = campsites.firstOrNull { it.id == selectedId }
 
@@ -165,6 +169,7 @@ fun CampsiteOwnerScreen(
             "details" -> {
                 if (selectedCampsite != null) {
                     OwnerTitle("Campsite Details")
+                    SavedCampsitePhoto(selectedCampsite.imageBase64)
 
                     OwnerInfo("Campsite Name", selectedCampsite.name)
                     OwnerInfo("Location", selectedCampsite.location)
@@ -190,6 +195,7 @@ fun CampsiteOwnerScreen(
                             cancellationPolicy = selectedCampsite.cancellationPolicy
                             rules = selectedCampsite.rules
                             tags = selectedCampsite.amenities.joinToString(", ")
+                            replacementUri = null
                             currentPage = "edit"
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -211,6 +217,10 @@ fun CampsiteOwnerScreen(
             "edit" -> {
                 if (selectedCampsite != null) {
                     OwnerTitle("Edit Campsite")
+                    SavedCampsitePhoto(selectedCampsite.imageBase64)
+                    OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !busy) {
+                        Text(if (replacementUri == null) "Change Image" else "New Image Selected")
+                    }
 
                     OwnerInput("Campsite Name", campsiteName) { campsiteName = it }
                     OwnerInput("Location", location) { location = it }
@@ -248,7 +258,7 @@ fun CampsiteOwnerScreen(
                                 busy = true
                                 error = ""
                                 try {
-                                    repository.updateOwnerCampsite(ownerId, updatedCampsite)
+                                    repository.updateOwnerCampsite(ownerId, updatedCampsite, replacementUri?.let { encodePhoto(context, it, 800) })
                                     currentPage = "saved"
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { error = e.message ?: "Unable to save changes." }

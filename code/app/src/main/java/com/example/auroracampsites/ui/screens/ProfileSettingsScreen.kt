@@ -158,6 +158,21 @@ fun ProfileManagementScreen(
             navController = navController,
             modifier = modifier,
             profile = ProfileSettingsData(profile.username, profile.email, profile.phoneNumber),
+            onUpdateImage = { uri ->
+                if (!busy) {
+                    busy = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            user = repository.updateProfileField(userId, "imageBase64", encodePhoto(context, uri, 256))
+                            message = "Profile picture saved."
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { message = "Unable to save image. Please retry." }
+                        finally { busy = false }
+                    }
+                }
+            },
+            savedImage = profile.imageBase64,
             onUpdateName = { update("username", it) },
             onUpdateEmail = { update("email", it) },
             onUpdatePhone = { update("phoneNumber", it) },
@@ -188,7 +203,8 @@ fun ProfileSettingsScreen(
     onDeleteClick: () -> Unit = {},
     busy: Boolean = false,
     backendMessage: String = "",
-    notificationsEnabled: Boolean = true
+    notificationsEnabled: Boolean = true,
+    savedImage: String = ""
 ) {
     val context = LocalContext.current
     var currentName by remember(profile.name) { mutableStateOf(profile.name) }
@@ -199,34 +215,15 @@ fun ProfileSettingsScreen(
     var newEmail by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
-    var avatarBitmap by remember(selectedImage) { mutableStateOf<ImageBitmap?>(null) }
+    var avatarBitmap by remember(savedImage) { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf("") }
 
-    LaunchedEffect(selectedImage) {
-        val uri = selectedImage
-        if (uri == null) {
-            avatarBitmap = null
-            return@LaunchedEffect
-        }
-        avatarBitmap = withContext(Dispatchers.IO) {
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input)?.asImageBitmap()
-                }
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (_: Exception) {
-                null
-            }
-        }
-        message = if (avatarBitmap != null) "Image preview only. Not saved." else "Unable to read image."
-    }
+    LaunchedEffect(savedImage) { avatarBitmap = decodePhoto(savedImage) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            selectedImage = uri
             onUpdateImage(uri)
             message = ""
         }
@@ -318,7 +315,7 @@ fun ProfileSettingsScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedImage == null) "Image" else "Preview unavailable",
+                                text = "Image",
                                 color = Color.Gray
                             )
                         }
@@ -327,6 +324,7 @@ fun ProfileSettingsScreen(
                     Spacer(Modifier.height(14.dp))
 
                     OutlinedButton(
+                        enabled = !busy,
                         onClick = {
                             imagePicker.launch("image/*")
                         },

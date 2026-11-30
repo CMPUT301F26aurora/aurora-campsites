@@ -142,6 +142,8 @@ fun CampsiteDetailsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        SavedCampsitePhoto(campsite.imageBase64)
+
         // Campsite Name
         Text(
             text = campsite.name,
