@@ -16,7 +16,7 @@ fun AppNav() {
 
     NavHost(
         navController = navController,
-        startDestination = "register_campsite"
+        startDestination = "admin_browse_images"
     ) {
 
 
@@ -63,6 +63,10 @@ fun AppNav() {
             RegisterCampsiteScreen(navController = navController)
         }
 
+        // US 03.06.01 - Browse uploaded images
+        composable("admin_browse_images") {
+            AdminBrowseImagesScreen(navController = navController)
+        }
 
 
         // --- PART 3: PROFILE & SYSTEM SETTINGS ---
