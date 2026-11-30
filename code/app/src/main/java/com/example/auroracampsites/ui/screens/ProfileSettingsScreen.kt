@@ -1,14 +1,15 @@
 package com.example.auroracampsites.ui.screens
 
 /*
- * User Stories:
- * US 01.07.03 - Update profile information.
- * US 01.08.01 - Delete user profile.
+- User Stories:
+- US 01.07.03 - Update profile information.
+- US 01.08.01 - Delete user profile.
+- US 01.10.01 - Opt out of receiving notifications.
  *
- * Description:
- * Allows users to update their profile picture,
- * name, email and phone number, or confirm
- * deletion of their profile.
+- Description:
+- Allows users to update their profile picture,
+- name, email and phone number, or confirm
+- deletion of their profile.
  */
 
 import android.graphics.BitmapFactory
@@ -42,11 +43,9 @@ import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.User
 import androidx.compose.ui.platform.LocalContext
 import com.example.auroracampsites.data.session.UserSession
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.auroracampsites.data.repository.UserRepository
 
@@ -77,49 +76,56 @@ fun ProfileManagementScreen(
     val context = LocalContext.current
     val userId = remember(context) { UserSession.getCurrentUserId(context) }
     val repository = remember { UserRepository() }
-    val db = remember { FirebaseFirestore.getInstance() }
     val scope = rememberCoroutineScope()
-    var user by remember(userId) { mutableStateOf(currentUser) }
-    var loading by remember { mutableStateOf(currentUser == null) }
+    var user by remember(userId) { mutableStateOf<User?>(null) }
+    var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var retry by remember { mutableStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
+    var notificationConfirmation by remember(userId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(userId, retry) {
-        if (currentUser != null && retry == 0) {
-            user = currentUser
-            loading = false
-            return@LaunchedEffect
-        }
         loading = true
         message = ""
         try {
-            val snap = db.collection("users").document(userId).get().await()
-            val loaded = snap.toObject(User::class.java)?.copy(id = snap.id)
-            if (loaded != null) {
-                user = loaded
-            } else {
-                val created = User(id = userId)
-                repository.addUser(created)
-                user = created
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            message = "Unable to load profile."
-        } finally {
-            loading = false
-        }
+            user = repository.getOrCreateUser(userId)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message = "Unable to load profile." }
+        finally { loading = false }
     }
 
     val profile = user
+    fun update(field: String, value: Any) {
+        if (busy) return
+        busy = true
+        message = ""
+        scope.launch {
+            try {
+                val updated = repository.updateProfileField(userId, field, value)
+                user = updated
+                message = "Profile updated."
+                if (field == "notificationsEnabled") {
+                    notificationConfirmation = if (updated.notificationsEnabled)
+                        "You have turned notifications back on!"
+                    else "You have opted out of notifications!"
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = "Unable to update profile. Please retry." }
+            finally { busy = false }
+        }
+    }
+    notificationConfirmation?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = { notificationConfirmation = null },
+            title = { Text("Notification Settings") },
+            text = { Text(confirmation) },
+            confirmButton = { Button(onClick = { notificationConfirmation = null }) { Text("OK") } }
+        )
+    }
+
     if (loading || profile == null) {
-        Column(
-            modifier.fillMaxSize().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
+        Column(modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (loading) CircularProgressIndicator() else {
                 Text(message)
                 Button(onClick = { retry++ }) { Text("Retry") }
@@ -135,13 +141,13 @@ fun ProfileManagementScreen(
                 if (!busy) {
                     busy = true
                     message = ""
-                    try {
-                        repository.deleteUser(profile)
-                        navController.popBackStack()
-                    } catch (e: Exception) {
-                        message = "Unable to delete profile."
-                    } finally {
-                        busy = false
+                    scope.launch {
+                        try {
+                            repository.deleteProfile(userId)
+                            navController.popBackStack()
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { message = "Unable to delete profile." }
+                        finally { busy = false }
                     }
                 }
             },
@@ -152,80 +158,27 @@ fun ProfileManagementScreen(
             navController = navController,
             modifier = modifier,
             profile = ProfileSettingsData(profile.username, profile.email, profile.phoneNumber),
-            onUpdateName = { newName ->
+            onUpdateImage = { uri ->
                 if (!busy) {
                     busy = true
+                    message = ""
                     scope.launch {
                         try {
-                            repository.updateUserUsername(profile, newName)
-                            user = profile.copy(username = newName)
-                            message = "Profile updated."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            message = "Unable to update profile. Please retry."
-                        } finally {
-                            busy = false
-                        }
+                            user = repository.updateProfileField(userId, "imageBase64", encodePhoto(context, uri, 256))
+                            message = "Profile picture saved."
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { message = "Unable to save image. Please retry." }
+                        finally { busy = false }
                     }
                 }
             },
-            onUpdateEmail = { newEmail ->
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            repository.updateUserEmail(profile, newEmail)
-                            user = profile.copy(email = newEmail)
-                            message = "Profile updated."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            message = "Unable to update profile. Please retry."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                }
-            },
-            onUpdatePhone = { newPhone ->
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            repository.updateUserPhoneNumber(profile, newPhone)
-                            user = profile.copy(phoneNumber = newPhone)
-                            message = "Profile updated."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            message = "Unable to update profile. Please retry."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                }
-            },
+            savedImage = profile.imageBase64,
+            onUpdateName = { update("username", it) },
+            onUpdateEmail = { update("email", it) },
+            onUpdatePhone = { update("phoneNumber", it) },
             onBack = { if (!busy) navController.popBackStack() },
             onAppPolicy = { if (!busy) navController.navigate("app_policy") },
-            onNotificationOptOut = {
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            repository.updateUserNotifs(profile)
-                            user = profile.copy(notificationsEnabled = !profile.notificationsEnabled)
-                            message = "Profile updated."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            message = "Unable to update profile. Please retry."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                }
-            },
+            onNotificationOptOut = { update("notificationsEnabled", !profile.notificationsEnabled) },
             onDeleteClick = { deleting = true; message = "" },
             busy = busy,
             backendMessage = message,
@@ -250,7 +203,8 @@ fun ProfileSettingsScreen(
     onDeleteClick: () -> Unit = {},
     busy: Boolean = false,
     backendMessage: String = "",
-    notificationsEnabled: Boolean = true
+    notificationsEnabled: Boolean = true,
+    savedImage: String = ""
 ) {
     val context = LocalContext.current
     var currentName by remember(profile.name) { mutableStateOf(profile.name) }
@@ -261,33 +215,17 @@ fun ProfileSettingsScreen(
     var newEmail by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
-    var avatarBitmap by remember(selectedImage) { mutableStateOf<ImageBitmap?>(null) }
+    var avatarBitmap by remember(savedImage) { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf("") }
 
-    LaunchedEffect(selectedImage) {
-        val uri = selectedImage
-        if (uri == null) {
-            avatarBitmap = null
-            return@LaunchedEffect
-        }
-        avatarBitmap = withContext(Dispatchers.IO) {
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input)?.asImageBitmap()
-                }
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
+    LaunchedEffect(savedImage) { avatarBitmap = decodePhoto(savedImage) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            selectedImage = uri
             onUpdateImage(uri)
-            message = "Image selected. Save integration pending."
+            message = ""
         }
     }
 
@@ -377,7 +315,7 @@ fun ProfileSettingsScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedImage == null) "Image" else "Selected",
+                                text = "Image",
                                 color = Color.Gray
                             )
                         }
@@ -386,6 +324,7 @@ fun ProfileSettingsScreen(
                     Spacer(Modifier.height(14.dp))
 
                     OutlinedButton(
+                        enabled = !busy,
                         onClick = {
                             imagePicker.launch("image/*")
                         },
@@ -600,6 +539,7 @@ private fun ProfileBottomButton(
 
 /**
  * Displays a confirmation screen warning the user before permanent account deletion.
+ *
  */
 @Composable
 fun DeleteProfileScreen(

@@ -1,4 +1,3 @@
-
 package com.example.auroracampsites.ui.screens
 
 import androidx.compose.foundation.layout.*
@@ -142,7 +141,7 @@ fun HomeScreen(navController: NavController) {
                         navController
                     )
 
-                    HomeLink("Notifications","notifications",navController)
+                    HomeLink("Notifications", "notifications", navController)
 
                     HorizontalDivider()
 

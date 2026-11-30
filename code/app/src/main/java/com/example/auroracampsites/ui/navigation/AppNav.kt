@@ -106,6 +106,16 @@ fun AppNav() {
             BookingConfirmationScreen(navController = navController, reservationId = entry.arguments?.getString("reservationId").orEmpty())
         }
 
+        // US 01.07.02 - Cancellation receipt
+        composable("booking_cancellation/{reservationId}",
+            arguments = listOf(navArgument("reservationId") { type = NavType.StringType })
+        ) { entry ->
+            BookingCancellationScreen(navController = navController, reservationId = entry.arguments?.getString("reservationId").orEmpty())
+        }
+        composable("notifications") {
+            NotificationHistoryScreen(navController = navController)
+        }
+
         //  View Active Reservations & Cancel (US 01.06.01, US 01.07.01)
         composable("active_reservations") {
             ReservationManagementScreen(navController = navController)

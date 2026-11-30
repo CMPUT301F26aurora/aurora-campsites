@@ -42,6 +42,7 @@ data class Campsite (
     val bookedDates: List<String> = emptyList(), // e.g "2026-11-10", "2026-11-11"
     val activeLotteryId: String = "",
     val isDeleted: Boolean = false,
+    val imageBase64: String = "",
     val availableDates: List<String> = emptyList(), // e.g "2026-11-12", "2026-11-13"
 
 

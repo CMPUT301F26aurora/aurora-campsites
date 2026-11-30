@@ -7,5 +7,6 @@ data class WaitList (
     //this will map to ID in user data class
     val entrantID: String="",
     val joinedAt: Timestamp?=null,
-    val status: String = "Waiting"
+    val status: String = "Waiting",
+    val reservationId: String = ""
 )

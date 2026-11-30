@@ -87,8 +87,9 @@ class CampsiteRepository {
     /**
      * Deletes a campsite from Firestore.
      */
-    suspend fun deleteCampsite(campsite: Campsite, actorId: String, admin: Boolean = false) {
+    suspend fun deleteCampsite(campsite: Campsite, actorId: String, admin: Boolean = false, removalReason: String = "") {
         require(campsite.id.isNotBlank() && actorId.isNotBlank())
+        require(!admin || removalReason.trim().length in 1..500) { "Enter a removal reason (1-500 characters)." }
         val ref = campsitesRef.document(campsite.id)
         // Legacy reservations may not have a date lock. Refuse removal if any current booking exists.
         val reservations = db.collection("reservations").whereEqualTo("campsiteId", campsite.id)
@@ -100,7 +101,7 @@ class CampsiteRepository {
         }) { "This campsite has active reservations." }
         db.runTransaction { tx ->
             val snapshot = tx.get(ref)
-            check(snapshot.getBoolean("deleted") != true || snapshot.getBoolean("isDeleted") == true) { "Campsite removed." }
+            check(snapshot.getBoolean("deleted") != true && snapshot.getBoolean("isDeleted") != true) { "Campsite removed." }
             val current = requireNotNull(snapshot.toObject(Campsite::class.java))
             if (admin) {
                 val actor = tx.get(db.collection("users").document(actorId))
@@ -111,11 +112,18 @@ class CampsiteRepository {
             check(current.bookedDates.none { date ->
                 runCatching { java.time.LocalDate.parse(date).isBefore(java.time.LocalDate.now()) }.getOrDefault(false).not()
             }) { "This campsite has booked dates." }
-            tx.update(ref, mapOf("deleted" to true, "isDeleted" to true, "hasActiveLottery" to false))
+            val changes = mutableMapOf<String, Any>("deleted" to true, "isDeleted" to true, "hasActiveLottery" to false)
+            if (admin) {
+                changes["removalReason"] = removalReason.trim()
+                changes["removedBy"] = actorId
+                changes["removedAt"] = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            }
+            tx.update(ref, changes)
         }.await()
     }
     /** Updates editable fields without overwriting reservation or lottery state. */
-    suspend fun updateOwnerCampsite(ownerId: String, campsite: Campsite) {
+    suspend fun updateOwnerCampsite(ownerId: String, campsite: Campsite, replacementImage: String? = null) {
+        require(replacementImage == null || replacementImage.length <= 204800)
         require(ownerId.isNotBlank() && campsite.id.isNotBlank())
         val ref = campsitesRef.document(campsite.id)
         db.runTransaction { transaction ->
@@ -129,7 +137,7 @@ class CampsiteRepository {
                 "price" to campsite.price, "availableDates" to campsite.availableDates,
                 "cancellationPolicy" to campsite.cancellationPolicy, "rules" to campsite.rules,
                 "amenities" to campsite.amenities
-            ))
+            ) + (replacementImage?.let { mapOf("imageBase64" to it) } ?: emptyMap()))
         }.await()
     }
 }

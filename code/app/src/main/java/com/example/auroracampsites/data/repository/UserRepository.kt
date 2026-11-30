@@ -115,8 +115,9 @@ class UserRepository {
     /** Updates an existing profile without changing its role. */
     suspend fun updateProfileField(userId: String, field: String, value: Any): User {
         require(userId.isNotBlank())
-        require(field in setOf("username", "email", "phoneNumber", "notificationsEnabled"))
+        require(field in setOf("username", "email", "phoneNumber", "notificationsEnabled", "imageBase64"))
         require(if (field == "notificationsEnabled") value is Boolean else value is String)
+        if (field == "imageBase64") require((value as String).length <= 204800)
         val ref = userRef.document(userId)
         return db.runTransaction { transaction ->
             val snapshot = transaction.get(ref)
@@ -125,6 +126,7 @@ class UserRepository {
                 "username" -> user.copy(username = value as String)
                 "email" -> user.copy(email = value as String)
                 "phoneNumber" -> user.copy(phoneNumber = value as String)
+                "imageBase64" -> user.copy(imageBase64 = value as String)
                 else -> user.copy(notificationsEnabled = value as Boolean)
             }
             transaction.update(ref, field, value)
@@ -138,4 +140,3 @@ class UserRepository {
         userRef.document(userId).delete().await()
     }
 }
-

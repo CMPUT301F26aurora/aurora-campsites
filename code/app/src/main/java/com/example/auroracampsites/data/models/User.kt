@@ -27,5 +27,6 @@ data class User(
     val email: String = "",
     val phoneNumber: String = "",
     val role: UserRole = UserRole.USER,
-    val notificationsEnabled: Boolean = true
+    val notificationsEnabled: Boolean = true,
+    val imageBase64: String = ""
 )

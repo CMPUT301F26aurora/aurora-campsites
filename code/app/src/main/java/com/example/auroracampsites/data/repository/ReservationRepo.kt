@@ -3,6 +3,7 @@ package com.example.auroracampsites.data.repository
 import com.example.auroracampsites.data.models.Reservation
 import com.example.auroracampsites.data.models.Campsite
 import com.example.auroracampsites.data.models.Lottery
+import com.example.auroracampsites.data.models.memberSiteIds
 import java.time.LocalDate
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -31,7 +32,7 @@ class ReservationRepo(
             val entry = tx.get(entryRef)
             val today = LocalDate.now()
             check(!site.isDeleted && tx.get(siteRef).getBoolean("isDeleted") != true && tx.get(siteRef).getBoolean("deleted") != true) { "Campsite removed." }
-            check(site.activeLotteryId == reservation.lotteryId && round.campsiteId == reservation.campsiteId && round.ownerId == site.ownerID) { "Lottery is no longer active." }
+            check(site.activeLotteryId == reservation.lotteryId && reservation.campsiteId in round.memberSiteIds() && round.ownerId == site.ownerID) { "Lottery is no longer active." }
             check(round.status == "DRAWN") { "Lottery has not been drawn." }
             check(!today.isBefore(LocalDate.parse(round.bookingStart)) && !today.isAfter(LocalDate.parse(round.bookingEnd))) { "Booking period is closed." }
             check(entry.getString("entrantID") == reservation.userId && entry.getString("status") == "Won") { "You must win the lottery before booking." }

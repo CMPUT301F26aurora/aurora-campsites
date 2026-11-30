@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import com.example.auroracampsites.data.models.memberSiteIds
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -112,6 +114,7 @@ fun HalfwayCheckpointScreen(
 
     // Stores the campsite currently selected for creating a lottery.
     var selectedCampsiteId by remember { mutableStateOf("") }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
 
     // Lottery form inputs (YYYY-MM-DD)
     var registrationStart by remember { mutableStateOf("") }
@@ -125,6 +128,9 @@ fun HalfwayCheckpointScreen(
 
     // Stores a campsite when the admin requests deletion.
     var campsiteToDelete by remember { mutableStateOf<Campsite?>(null) }
+    var removalReason by remember { mutableStateOf("") }
+    var removingCampsite by remember { mutableStateOf(false) }
+    var removalMessage by remember { mutableStateOf("") }
 
     // Stores a profile when the admin requests deletion.
     var profileToDelete by remember { mutableStateOf<User?>(null) }
@@ -151,27 +157,37 @@ fun HalfwayCheckpointScreen(
         return
     }
 
-    // Confirmation dialog before removing a campsite (US 03.01.01).
+    // US 03.07.01 - Remove a policy-violating campsite, preserving historical records.
     if (isAdmin && campsiteToDelete != null) {
         AlertDialog(
-            onDismissRequest = { campsiteToDelete = null },
+            onDismissRequest = { if (!removingCampsite) campsiteToDelete = null },
             title = { Text("Remove campsite?") },
-            text = { Text("This will hide the campsite from listings while preserving historical records.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Remove ${campsiteToDelete?.name} from listings. Active lotteries and reservations must be resolved first. Historical records will be retained.")
+                    OutlinedTextField(value = removalReason, onValueChange = { removalReason = it },
+                        label = { Text("Reason for removal") }, enabled = !removingCampsite)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !removingCampsite && removalReason.trim().length in 1..500, onClick = {
+                    val target = campsiteToDelete ?: return@TextButton
+                    val reason = removalReason.trim()
+                    removingCampsite = true
+                    removalMessage = ""
                     coroutineScope.launch {
                         try {
-                            val target = requireNotNull(campsiteToDelete)
-                            campsiteRepository.deleteCampsite(target, currentOwnerId, admin = true)
+                            campsiteRepository.deleteCampsite(target, currentOwnerId, admin = true, removalReason = reason)
                             accessError = ""
+                            removalMessage = "Campsite removed successfully."
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { accessError = e.message ?: "Unable to remove campsite." }
-                        campsiteToDelete = null
+                        finally { removingCampsite = false; campsiteToDelete = null }
                     }
-                }) { Text("Remove") }
+                }) { Text(if (removingCampsite) "Removing..." else "Remove") }
             },
             dismissButton = {
-                TextButton(onClick = { campsiteToDelete = null }) { Text("Cancel") }
+                TextButton(enabled = !removingCampsite, onClick = { campsiteToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -251,6 +267,7 @@ fun HalfwayCheckpointScreen(
                         Button(
                             onClick = {
                                 selectedCampsiteId = campsite.id
+                                selectedIds = setOf(campsite.id)
                                 formError = ""
                                 page = "lottery"
                             },
@@ -265,6 +282,21 @@ fun HalfwayCheckpointScreen(
                                 roundError = ""
                                 round = lotteryRepository.getLotteryById(campsite.activeLotteryId)
                                 if (round == null) roundError = "Lottery not found."
+                                // US 02.05.01: automatic draw while the owner page is open.
+                                val candidate = round
+                                if (candidate != null && candidate.campsiteId == campsite.id &&
+                                    candidate.ownerId == currentOwnerId && candidate.status == "REGISTRATION") {
+                                    val today = java.time.LocalDate.now()
+                                    if (today.isAfter(java.time.LocalDate.parse(candidate.registrationEnd)) &&
+                                        !today.isAfter(java.time.LocalDate.parse(candidate.bookingEnd))) {
+                                        try {
+                                            val count = lotteryRepository.drawLottery(campsite.id, currentOwnerId, candidate.id)
+                                            drawMessage = "Automatically drawn: $count winner(s)."
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (e: Exception) { roundError = e.message ?: "Automatic draw failed. Retry manually." }
+                                        round = lotteryRepository.getLotteryById(candidate.id)
+                                    }
+                                }
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { roundError = e.message ?: "Unable to load lottery." }
                         }
@@ -278,6 +310,13 @@ fun HalfwayCheckpointScreen(
                             val registrationEndDate = runCatching { java.time.LocalDate.parse(active.registrationEnd) }.getOrNull()
                             val expired = end != null && today.isAfter(end)
                             Text("Lottery status: ${active.status}")
+                            Text("Campsites: " + active.memberSiteIds().joinToString { id -> campsites.firstOrNull { it.id == id }?.name ?: id })
+                             if (active.status in listOf("REGISTRATION", "DRAWN")) {
+                                 CommunicationButton("Notify Waitlist") { body ->
+                                     val count = com.example.auroracampsites.data.repository.CommunicationRepository().notifyWaitlist(currentOwnerId, active.id, body)
+                                     "Sent to $count entrant(s)."
+                                 }
+                             }
                             Text("Booking ends: ${active.bookingEnd}")
                             val canDraw = active.status == "REGISTRATION" && !expired && end != null &&
                                     registrationEndDate != null && today.isAfter(registrationEndDate)
@@ -321,7 +360,15 @@ fun HalfwayCheckpointScreen(
             "lottery" -> {
                 // US 02.04.01: list selected campsite in a lottery.
                 DemoHeading("Create Lottery")
-                Text("Campsite: ${selectedCampsite?.name ?: "Not found"}")
+                Text("Select campsites for this lottery")
+                campsites.filter { it.ownerID == currentOwnerId && it.activeLotteryId.isBlank() }.forEach { site ->
+                    Row {
+                        Checkbox(checked = site.id in selectedIds, enabled = !creatingLottery && site.id != selectedCampsiteId, onCheckedChange = { checked ->
+                            selectedIds = if (checked) selectedIds + site.id else selectedIds - site.id
+                        })
+                        Text(site.name)
+                    }
+                }
 
                 // US 02.04.03: Registration period.
                 DemoHeading("Registration Period")
@@ -357,6 +404,7 @@ fun HalfwayCheckpointScreen(
                         if (formError.isEmpty() && selectedCampsite != null && winners != null) {
                             val configuration = Lottery(
                                 campsiteId = selectedCampsite.id,
+                                campsiteIds = selectedIds.toList(),
                                 ownerId = currentOwnerId,
                                 registrationStart = registrationStart,
                                 registrationEnd = registrationEnd,
@@ -391,7 +439,7 @@ fun HalfwayCheckpointScreen(
                 Text("The lottery has been saved to Firebase Firestore.")
                 createdLottery?.let { lottery ->
                     Text("Lottery ID: ${lottery.id}")
-                    Text("Campsite ID: ${lottery.campsiteId}")
+                    Text("Campsites: ${lottery.memberSiteIds().joinToString()}")
                     Text("Registration: ${lottery.registrationStart} to ${lottery.registrationEnd}")
                     Text("Booking: ${lottery.bookingStart} to ${lottery.bookingEnd}")
                     Text("Number of winners: ${lottery.numberOfWinners}")
@@ -402,6 +450,7 @@ fun HalfwayCheckpointScreen(
             "adminCampsites" -> {
                 // US 03.04.01: admin browses registered campsites.
                 DemoHeading("Admin - Browse Campsites")
+                if (removalMessage.isNotBlank()) Text(removalMessage)
                 Text("Connected to Firestore database.")
                 if (campsites.isEmpty()) {
                     Text("No registered campsites.")
@@ -414,6 +463,9 @@ fun HalfwayCheckpointScreen(
                     Button(
                         onClick = {
                             // US 03.01.01: admin removes campsite.
+                            removalReason = ""
+                            removalMessage = ""
+                            accessError = ""
                             campsiteToDelete = campsite
                         },
                         modifier = Modifier.fillMaxWidth()
