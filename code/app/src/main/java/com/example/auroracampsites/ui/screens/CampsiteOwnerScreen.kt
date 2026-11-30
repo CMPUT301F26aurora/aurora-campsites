@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,46 @@ fun CampsiteOwnerScreen(
     val ownerId = remember(context) { UserSession.getCurrentUserId(context) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var pendingDeletion by remember { mutableStateOf<Campsite?>(null) }
+
+    pendingDeletion?.let { campsite ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletion = null },
+            title = { Text("Delete Campsite?") },
+            text = {
+                Text("Are you sure you want to delete ${campsite.name}?")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        pendingDeletion = null
+                        busy = true
+                        coroutineScope.launch {
+                            error = ""
+                            try {
+                                repository.deleteCampsite(campsite, ownerId)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e.message ?: "Unable to remove campsite."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletion = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
 
     // Real-time synchronization with Firestore
     LaunchedEffect(ownerId) {
@@ -145,14 +186,7 @@ fun CampsiteOwnerScreen(
                                 // Deletes the campsite from Firestore using the repository
                                 OutlinedButton(
                                     onClick = {
-                                        coroutineScope.launch {
-                                            busy = true
-                                            error = ""
-                                            try { repository.deleteCampsite(campsite, ownerId) }
-                                            catch (e: CancellationException) { throw e }
-                                            catch (e: Exception) { error = e.message ?: "Unable to remove campsite." }
-                                            finally { busy = false }
-                                        }
+                                        pendingDeletion = campsite
                                     },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
