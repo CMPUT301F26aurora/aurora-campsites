@@ -128,6 +128,9 @@ fun HalfwayCheckpointScreen(
 
     // Stores a campsite when the admin requests deletion.
     var campsiteToDelete by remember { mutableStateOf<Campsite?>(null) }
+    var removalReason by remember { mutableStateOf("") }
+    var removingCampsite by remember { mutableStateOf(false) }
+    var removalMessage by remember { mutableStateOf("") }
 
     // Stores a profile when the admin requests deletion.
     var profileToDelete by remember { mutableStateOf<User?>(null) }
@@ -154,27 +157,37 @@ fun HalfwayCheckpointScreen(
         return
     }
 
-    // Confirmation dialog before removing a campsite (US 03.01.01).
+    // US 03.07.01 - Remove a policy-violating campsite, preserving historical records.
     if (isAdmin && campsiteToDelete != null) {
         AlertDialog(
-            onDismissRequest = { campsiteToDelete = null },
+            onDismissRequest = { if (!removingCampsite) campsiteToDelete = null },
             title = { Text("Remove campsite?") },
-            text = { Text("This will hide the campsite from listings while preserving historical records.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Remove ${campsiteToDelete?.name} from listings. Active lotteries and reservations must be resolved first. Historical records will be retained.")
+                    OutlinedTextField(value = removalReason, onValueChange = { removalReason = it },
+                        label = { Text("Reason for removal") }, enabled = !removingCampsite)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !removingCampsite && removalReason.trim().length in 1..500, onClick = {
+                    val target = campsiteToDelete ?: return@TextButton
+                    val reason = removalReason.trim()
+                    removingCampsite = true
+                    removalMessage = ""
                     coroutineScope.launch {
                         try {
-                            val target = requireNotNull(campsiteToDelete)
-                            campsiteRepository.deleteCampsite(target, currentOwnerId, admin = true)
+                            campsiteRepository.deleteCampsite(target, currentOwnerId, admin = true, removalReason = reason)
                             accessError = ""
+                            removalMessage = "Campsite removed successfully."
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { accessError = e.message ?: "Unable to remove campsite." }
-                        campsiteToDelete = null
+                        finally { removingCampsite = false; campsiteToDelete = null }
                     }
-                }) { Text("Remove") }
+                }) { Text(if (removingCampsite) "Removing..." else "Remove") }
             },
             dismissButton = {
-                TextButton(onClick = { campsiteToDelete = null }) { Text("Cancel") }
+                TextButton(enabled = !removingCampsite, onClick = { campsiteToDelete = null }) { Text("Cancel") }
             }
         )
     }
@@ -437,6 +450,7 @@ fun HalfwayCheckpointScreen(
             "adminCampsites" -> {
                 // US 03.04.01: admin browses registered campsites.
                 DemoHeading("Admin - Browse Campsites")
+                if (removalMessage.isNotBlank()) Text(removalMessage)
                 Text("Connected to Firestore database.")
                 if (campsites.isEmpty()) {
                     Text("No registered campsites.")
@@ -449,6 +463,9 @@ fun HalfwayCheckpointScreen(
                     Button(
                         onClick = {
                             // US 03.01.01: admin removes campsite.
+                            removalReason = ""
+                            removalMessage = ""
+                            accessError = ""
                             campsiteToDelete = campsite
                         },
                         modifier = Modifier.fillMaxWidth()

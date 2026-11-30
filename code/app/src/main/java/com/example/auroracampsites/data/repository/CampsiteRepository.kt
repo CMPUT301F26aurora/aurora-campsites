@@ -87,8 +87,9 @@ class CampsiteRepository {
     /**
      * Deletes a campsite from Firestore.
      */
-    suspend fun deleteCampsite(campsite: Campsite, actorId: String, admin: Boolean = false) {
+    suspend fun deleteCampsite(campsite: Campsite, actorId: String, admin: Boolean = false, removalReason: String = "") {
         require(campsite.id.isNotBlank() && actorId.isNotBlank())
+        require(!admin || removalReason.trim().length in 1..500) { "Enter a removal reason (1-500 characters)." }
         val ref = campsitesRef.document(campsite.id)
         // Legacy reservations may not have a date lock. Refuse removal if any current booking exists.
         val reservations = db.collection("reservations").whereEqualTo("campsiteId", campsite.id)
@@ -111,7 +112,13 @@ class CampsiteRepository {
             check(current.bookedDates.none { date ->
                 runCatching { java.time.LocalDate.parse(date).isBefore(java.time.LocalDate.now()) }.getOrDefault(false).not()
             }) { "This campsite has booked dates." }
-            tx.update(ref, mapOf("deleted" to true, "isDeleted" to true, "hasActiveLottery" to false))
+            val changes = mutableMapOf<String, Any>("deleted" to true, "isDeleted" to true, "hasActiveLottery" to false)
+            if (admin) {
+                changes["removalReason"] = removalReason.trim()
+                changes["removedBy"] = actorId
+                changes["removedAt"] = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            }
+            tx.update(ref, changes)
         }.await()
     }
     /** Updates editable fields without overwriting reservation or lottery state. */
