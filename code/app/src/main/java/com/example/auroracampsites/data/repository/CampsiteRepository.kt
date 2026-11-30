@@ -100,7 +100,7 @@ class CampsiteRepository {
         }) { "This campsite has active reservations." }
         db.runTransaction { tx ->
             val snapshot = tx.get(ref)
-            check(snapshot.getBoolean("deleted") != true || snapshot.getBoolean("isDeleted") == true) { "Campsite removed." }
+            check(snapshot.getBoolean("deleted") != true && snapshot.getBoolean("isDeleted") != true) { "Campsite removed." }
             val current = requireNotNull(snapshot.toObject(Campsite::class.java))
             if (admin) {
                 val actor = tx.get(db.collection("users").document(actorId))

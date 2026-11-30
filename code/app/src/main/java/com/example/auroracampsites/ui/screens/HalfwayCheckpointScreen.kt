@@ -278,6 +278,12 @@ fun HalfwayCheckpointScreen(
                             val registrationEndDate = runCatching { java.time.LocalDate.parse(active.registrationEnd) }.getOrNull()
                             val expired = end != null && today.isAfter(end)
                             Text("Lottery status: ${active.status}")
+                             if (active.status in listOf("REGISTRATION", "DRAWN")) {
+                                 CommunicationButton("Notify Waitlist") { body ->
+                                     val count = com.example.auroracampsites.data.repository.CommunicationRepository().notifyWaitlist(currentOwnerId, active.id, body)
+                                     "Sent to $count entrant(s)."
+                                 }
+                             }
                             Text("Booking ends: ${active.bookingEnd}")
                             val canDraw = active.status == "REGISTRATION" && !expired && end != null &&
                                     registrationEndDate != null && today.isAfter(registrationEndDate)

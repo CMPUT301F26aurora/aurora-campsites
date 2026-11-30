@@ -22,6 +22,7 @@ fun OwnerReservationsScreen(navController: NavController) {
     val context = LocalContext.current
     val ownerId = remember(context) { UserSession.getCurrentUserId(context) }
     val repo = remember { OwnerReservationRepository() }
+    val communication = remember { com.example.auroracampsites.data.repository.CommunicationRepository() }
     val scope = rememberCoroutineScope()
     var records by remember { mutableStateOf<List<Reservation>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -60,6 +61,10 @@ fun OwnerReservationsScreen(navController: NavController) {
                         Text("Status: ${reservation.status}")
                         if (reservation.status == "ACTIVE" && runCatching { !LocalDate.parse(reservation.startDate).isBefore(LocalDate.now()) }.getOrDefault(false)) {
                             OutlinedButton(onClick = { selected = reservation }, enabled = !busy && !loading) { Text("Reject Reservation") }
+                            CommunicationButton("Message Entrant") { body ->
+                                communication.sendMessage(ownerId, reservation.id, body)
+                                "Message sent."
+                            }
                         }
                     }
                 }
