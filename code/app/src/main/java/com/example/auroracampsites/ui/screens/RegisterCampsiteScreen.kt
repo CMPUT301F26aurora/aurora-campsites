@@ -1,10 +1,11 @@
-
 package com.example.auroracampsites.ui.screens
 
 //US 02.01.01 - As a campsite owner, I want to register my campsite with the app.
 //US 02.01.02 - As a campsite owner, I want to provide campsite details
 //             including name, location, description, maximum occupancy,
 //             map location, optional image, and tags.
+// US 02.04.07 - As a campsite owner, I want to optionally set a capacity
+//              for my lottery waitlist.
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,10 +30,12 @@ import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Campsite
 import com.example.auroracampsites.data.repository.CampsiteRepository
 import com.example.auroracampsites.data.repository.ImageRepository
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import java.time.LocalDate
+import com.example.auroracampsites.data.session.UserSession
+import com.example.auroracampsites.data.repository.UserRepository
 
 @Composable
 fun RegisterCampsiteScreen(
@@ -45,14 +49,16 @@ fun RegisterCampsiteScreen(
     var occupancy by remember { mutableStateOf("") }
     var mapLocation by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
-    var availableDate by remember { mutableStateOf("2026-06-01") }
+    var availableDate by remember { mutableStateOf("") }
     var cancellationPolicy by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    var waitlistCapacity by remember { mutableStateOf("") }
 
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     var success by remember { mutableStateOf(false) }
-    var showError by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
     var uploadError by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -63,10 +69,14 @@ fun RegisterCampsiteScreen(
     val campsiteId = remember { UUID.randomUUID().toString() }
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         selectedImage = uri
     }
+    val currentOwnerId = remember(context) {
+        UserSession.getCurrentUserId(context)
+    }
+    val userRepository = remember { UserRepository() }
 
     Column(
         modifier = modifier
@@ -77,9 +87,7 @@ fun RegisterCampsiteScreen(
     ) {
         Text(text = "AURORA CAMPSITES", fontSize = 25.sp)
 
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 18.dp)
-        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 18.dp))
 
         if (success) {
             Spacer(Modifier.height(150.dp))
@@ -97,15 +105,12 @@ fun RegisterCampsiteScreen(
                 onClick = {
                     success = false
                     navController.navigate("campsite_owner") {
-                        popUpTo("campsite_owner") {
-                            inclusive = true
-                        }
+                        popUpTo("campsite_owner") { inclusive = true }
                     }
                 }
             ) {
                 Text("Back to My Campsites")
             }
-
         } else {
             Text(
                 text = "Register Campsite",
@@ -148,17 +153,17 @@ fun RegisterCampsiteScreen(
                         occupancy = it
                     }
                 }
-
                 Box(Modifier.weight(1f)) {
-                    CampsiteFormField(
-                        "Price ($ / Night)",
-                        price,
-                        keyboardType = KeyboardType.Decimal
-                    ) {
-                        price = it
-                    }
+                    CampsiteFormField("Price ($ / Night)",price,keyboardType = KeyboardType.Decimal){price = it}
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            CampsiteFormField(
+                label = "Max Waitlist Capacity (Optional - leave blank for unlimited)",
+                value = waitlistCapacity,
+                keyboardType = KeyboardType.Number,
+                onValueChange = { waitlistCapacity = it }
+            )
 
             CampsiteFormField(
                 "Available Date (YYYY-MM-DD)",
@@ -193,50 +198,23 @@ fun RegisterCampsiteScreen(
                     Spacer(Modifier.height(4.dp))
 
                     OutlinedButton(
-                        onClick = {
-                            imagePicker.launch(arrayOf("image/*"))
-                        },
-                        enabled = !isSaving,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
+                        onClick = { imagePicker.launch("image/*") },
+                        enabled = !isSubmitting,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
                     ) {
-                        Text(
-                            if (selectedImage == null)
-                                "Choose Image"
-                            else
-                                "Image Selected",
-                            fontSize = 12.sp
-                        )
+                        Text(if (selectedImage == null) "Choose Image" else "Image Selected", fontSize = 12.sp)
                     }
                 }
 
                 Column(Modifier.weight(1f)) {
-                    CampsiteFormField(
-                        "Tags (comma-separated)",
-                        tags
-                    ) {
-                        tags = it
-                    }
+                    CampsiteFormField("Tags (comma-separated)", tags) { tags = it }
                 }
             }
 
-            if (showError) {
+            if (errorMessage.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-
                 Text(
-                    "Please complete all required fields and enter valid occupancy/price numbers.",
-                    color = Color.Red,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            if (uploadError.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    text = uploadError,
+                    text = errorMessage,
                     color = Color.Red,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
@@ -247,73 +225,78 @@ fun RegisterCampsiteScreen(
 
             Button(
                 onClick = {
-                    val parsedOccupancy = occupancy.toIntOrNull() ?: 0
-                    val parsedPrice = price.toDoubleOrNull()
+                    val parsedOccupancy = occupancy.trim().toIntOrNull()
+                    val parsedPrice = price.trim().toDoubleOrNull()
+                    val trimmedCapacity = waitlistCapacity.trim()
+                    val parsedWaitlistCapacity = if (trimmedCapacity.isEmpty()) null else trimmedCapacity.toIntOrNull()
+                    val validCapacity = trimmedCapacity.isEmpty() || (parsedWaitlistCapacity != null && parsedWaitlistCapacity > 0)
 
-                    val valid = campsiteName.isNotBlank() &&
-                            location.isNotBlank() &&
-                            description.isNotBlank() &&
-                            parsedOccupancy > 0 &&
-                            parsedPrice != null &&
-                            parsedPrice.isFinite() &&
-                            parsedPrice >= 0.0
+                    val dates = availableDate.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
 
-                    if (valid) {
-                        showError = false
-                        isSaving = true
-                        uploadError = ""
+                    val validDates = dates.isNotEmpty() && dates.all { date ->
+                        try {
+                            LocalDate.parse(date).toString() == date
+                        } catch (e: Exception) {
+                            false
+                        }
+                    }
 
-                        val imageToUpload = selectedImage
+                    if (campsiteName.isBlank() ||
+                        location.isBlank() ||
+                        description.isBlank()
+                    ) {
+                        errorMessage = "Please complete all required fields."
+                    } else if (parsedOccupancy == null || parsedOccupancy <= 0) {
+                        errorMessage = "Please enter a valid maximum occupancy."
+                    } else if (parsedPrice == null ||
+                        !parsedPrice.isFinite() ||
+                        parsedPrice < 0
+                    ) {
+                        errorMessage = "Please enter a valid price."
+                    } else if (!validDates) {
+                        errorMessage = "Please enter valid dates in YYYY-MM-DD format."
+                    } else if (!isSubmitting) {
+                        errorMessage = ""
+                        isSubmitting = true
 
                         coroutineScope.launch {
-                            val newCampsite = Campsite(
-                                id = campsiteId,
-                                name = campsiteName,
-                                location = location,
-                                maxOccupancy = parsedOccupancy,
-                                price = parsedPrice ?: 0.0,
-                                description = description,
-                                availableDates = availableDate
-                                    .split(",")
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() },
-                                cancellationPolicy = cancellationPolicy,
-                                rules = rules,
-                                amenities = tags
-                                    .split(",")
-                                    .map { it.trim() }
-                                    .filter { it.isNotEmpty() }
-                            )
-
                             try {
+                                userRepository.getOrCreateUser(currentOwnerId)
+                                val newCampsite = Campsite(
+                                    id = UUID.randomUUID().toString(),
+                                    name = campsiteName.trim(),
+                                    location = location.trim(),
+                                    maxOccupancy = parsedOccupancy,
+                                    price = parsedPrice,
+                                    description = description.trim(),
+                                    availableDates = dates,
+                                    cancellationPolicy = cancellationPolicy.trim(),
+                                    rules = rules.trim(),
+                                    amenities = tags.split(",")
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct(),
+                                    imageBase64 = selectedImage?.let { encodePhoto(context, it, 800) } ?: "",
+                                    ownerID = currentOwnerId
+                                )
+
                                 repository.addCampsite(newCampsite)
-
-                                imageToUpload?.let { uri ->
-                                    imageRepository.uploadImage(
-                                        context = context,
-                                        uri = uri,
-                                        sourceType = "CAMPSITE",
-                                        sourceId = newCampsite.id
-                                    )
-                                }
-
                                 success = true
 
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                uploadError = e.message
-                                    ?: "Registration failed"
+                                errorMessage = "Registration failed. Please try again."
                             } finally {
-                                isSaving = false
+                                isSubmitting = false
                             }
                         }
-
-                    } else {
-                        showError = true
                     }
                 },
-                enabled = !isSaving,
+                enabled = !isSubmitting,
                 modifier = Modifier
                     .fillMaxWidth(0.8f)
                     .height(52.dp),
@@ -324,10 +307,7 @@ fun RegisterCampsiteScreen(
                 border = BorderStroke(1.dp, Color.Black)
             ) {
                 Text(
-                    if (isSaving)
-                        "Registering..."
-                    else
-                        "Register Campsite",
+                    if (isSubmitting) "Registering..." else "Register Campsite",
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -351,18 +331,14 @@ private fun CampsiteFormField(
             .padding(bottom = 12.dp)
     ) {
         Text(label, fontSize = 14.sp)
-
         Spacer(Modifier.height(4.dp))
-
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             minLines = minLines,
             singleLine = minLines == 1,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType
-            ),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Color(0xFFF5F5F5),
                 unfocusedContainerColor = Color(0xFFF5F5F5)
