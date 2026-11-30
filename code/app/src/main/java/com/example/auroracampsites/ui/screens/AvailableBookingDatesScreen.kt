@@ -1,15 +1,15 @@
 package com.example.auroracampsites.ui.screens
 
 /*
- * User Story:
- * US 01.04.03 - Decline an unclaimed winning spot
- * US 1.4.1 - View available booking dates
- * after receiving a winning lottery status.
+- User Story:
+- US 01.04.03 - Decline an unclaimed winning spot
+- US 01.04.01 - View available booking dates
+- after receiving a winning lottery status.
  *
- * Description:
- * Displays the user's lottery result and
- * available booking dates for a campsite.
- * Reads personal lottery results and dates from Firebase.
+- Description:
+- Displays the user's lottery result and
+- available booking dates for a campsite.
+- Reads personal lottery results and dates from Firebase.
  */
 
 import androidx.compose.foundation.BorderStroke
@@ -128,6 +128,20 @@ fun AvailableBookingDatesScreen(
                     "Declined" -> LotteryResult.DECLINED
                     else -> LotteryResult.UNKNOWN
                 }
+                val formattedDates = if (result == LotteryResult.WIN && activeSites.isNotEmpty()) {
+                    activeSites.map { site ->
+                        val bookedSet = site.bookedDates.map { it.trim() }.toSet()
+                        val openDates = site.availableDates
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() && it !in bookedSet }
+                            .distinct()
+                            .sorted()
+                        val dateSummary = if (openDates.isEmpty()) "None currently available" else openDates.joinToString(", ")
+                        if (activeSites.size > 1) "${site.name}: $dateSummary" else dateSummary
+                    }
+                } else {
+                    emptyList()
+                }
                 LotteryStatusData(
                     lotteryId = lottery.id,
                     canDecline = result == LotteryResult.WIN && entry.reservationId.isBlank() &&
@@ -136,9 +150,7 @@ fun AvailableBookingDatesScreen(
                     number = "${index + 1}.",
                     lotteryName = (sites.joinToString { it.name }.ifBlank { "Campsite no longer available" }) + " (${lottery.registrationStart})",
                     campsiteId = id,
-                    availableDates = if (result == LotteryResult.WIN && campsite != null && campsite.activeLotteryId == lottery.id)
-                        campsite.availableDates.filterNot { it in campsite.bookedDates }
-                            .distinct().sorted() else emptyList(),
+                    availableDates = formattedDates,
                     result = result,
                     showDetails = result == LotteryResult.WIN && entry.reservationId.isBlank() && activeSites.isNotEmpty() && lottery.status == "DRAWN",
                     choices = activeSites,
@@ -269,8 +281,8 @@ private fun LotteryStatusItem(
 
         if (lottery.result == LotteryResult.WIN) {
             Text(
-                text = "Available Booking Dates: " +
-                        lottery.availableDates.ifEmpty { listOf("None currently available") }.joinToString(", "),
+                text = "Available Booking Dates:\n" +
+                        lottery.availableDates.ifEmpty { listOf("None currently available") }.joinToString("\n"),
                 fontSize = 15.sp,
                 modifier = Modifier.padding(start = 12.dp)
             )
@@ -328,30 +340,35 @@ private fun LotteryStatusItem(
 
         if (lottery.showDetails) {
             lottery.choices.forEach { site ->
-            Text(site.name + ": " + site.availableDates.filterNot { it in site.bookedDates }.joinToString())
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                OutlinedButton(
-                    onClick = { onSeeDetails(site.id) },
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(2.dp, Color.Black),
-                    contentPadding = PaddingValues(
-                        horizontal = 12.dp,
-                        vertical = 4.dp
-                    )
+                val bookedSet = site.bookedDates.map { it.trim() }.toSet()
+                val siteOpenDates = site.availableDates
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() && it !in bookedSet }
+                    .distinct()
+                    .sorted()
+                Text(site.name + ": " + siteOpenDates.joinToString(", "))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text(
-                        text = "See details",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
-                    )
+                    OutlinedButton(
+                        onClick = { onSeeDetails(site.id) },
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(2.dp, Color.Black),
+                        contentPadding = PaddingValues(
+                            horizontal = 12.dp,
+                            vertical = 4.dp
+                        )
+                    ) {
+                        Text(
+                            text = "See details",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black
+                        )
+                    }
                 }
             }
-        }
-
         }
         if (lottery.canDecline) {
             OutlinedButton(onClick = onDecline, enabled = !busy, modifier = Modifier.fillMaxWidth()) {

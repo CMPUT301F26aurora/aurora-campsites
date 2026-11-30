@@ -21,43 +21,104 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Campsite
+import com.example.auroracampsites.data.models.Lottery
+import com.example.auroracampsites.data.models.memberSiteIds
 import com.example.auroracampsites.data.repository.CampsiteRepository
+import com.example.auroracampsites.data.repository.LotteryRepository
+
+private data class MultiSiteLotteryItem(
+    val lottery: Lottery,
+    val sites: List<Campsite>
+)
 
 @Composable
 fun CampsiteSearchScreen(navController: NavController) {
     var search by remember { mutableStateOf("") }
 
     val repository = remember { CampsiteRepository() }
+    val lotteryRepository = remember { LotteryRepository() }
 
-    // Hold the full list and the filtered display list
+    // Hold the full list, active lotteries, and the filtered display list
     var allCampsites by remember { mutableStateOf<List<Campsite>>(emptyList()) }
+    val lotteriesById = remember { mutableStateMapOf<String, Lottery>() }
     val displayList = remember { mutableStateListOf<Campsite>() }
+    val visibleMultiLotteries = remember { mutableStateListOf<MultiSiteLotteryItem>() }
     var isLoading by remember { mutableStateOf(true) }
-
-    // Fetch campsites from Firestore when the screen launches
-    LaunchedEffect(Unit) {
-        isLoading = true
-        allCampsites = repository.fetchCampsites()
-        displayList.clear()
-        displayList.addAll(allCampsites)
-        isLoading = false
-    }
 
     var showFilterSheet by remember { mutableStateOf(false) }
 
     var provinceFilter by remember { mutableStateOf("") }
     var dateFilter by remember { mutableStateOf("") }
     var guestsFilter by remember { mutableStateOf("") }
+
+    fun rebuildMultiLotteries(sites: List<Campsite>, lotteries: Map<String, Lottery>) {
+        visibleMultiLotteries.clear()
+        val items = lotteries.values
+            .filter { it.memberSiteIds().size > 1 }
+            .mapNotNull { lottery ->
+                val matchedSites = lottery.memberSiteIds().mapNotNull { id ->
+                    allCampsites.firstOrNull { it.id == id }
+                }
+                if (matchedSites.size > 1) {
+                    val matchesSearch = search.isBlank() ||
+                            matchedSites.any { site ->
+                                site.name.contains(search, ignoreCase = true) ||
+                                        site.location.contains(search, ignoreCase = true)
+                            }
+                    val matchesProvince = provinceFilter.isBlank() ||
+                            matchedSites.any { it.location.contains(provinceFilter, ignoreCase = true) }
+                    val matchesDate = dateFilter.isBlank() ||
+                            matchedSites.any { site -> site.availableDates.any { it.contains(dateFilter, ignoreCase = true) } }
+                    val matchesGuests = guestsFilter.toIntOrNull()?.let { reqGuests ->
+                        matchedSites.any { it.maxOccupancy >= reqGuests }
+                    } ?: true
+
+                    val visibleOrMatched = sites.any { site -> site.id in lottery.memberSiteIds() } ||
+                            (matchesSearch && matchesProvince && matchesDate && matchesGuests)
+
+                    if (visibleOrMatched && matchesSearch && matchesProvince && matchesDate && matchesGuests) {
+                        MultiSiteLotteryItem(lottery = lottery, sites = matchedSites)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+        visibleMultiLotteries.addAll(items)
+    }
+
+    // Fetch campsites and active lotteries from Firestore when the screen launches
+    LaunchedEffect(Unit) {
+        isLoading = true
+        val fetchedSites = repository.fetchCampsites()
+        val lotteryIds = fetchedSites.map { it.activeLotteryId }.filter { it.isNotBlank() }.distinct()
+        val loadedLotteries = mutableMapOf<String, Lottery>()
+        for (id in lotteryIds) {
+            runCatching { lotteryRepository.getLotteryById(id) }
+                .getOrNull()
+                ?.let { loadedLotteries[id] = it }
+        }
+        allCampsites = fetchedSites
+        lotteriesById.clear()
+        lotteriesById.putAll(loadedLotteries)
+        displayList.clear()
+        displayList.addAll(fetchedSites)
+        rebuildMultiLotteries(fetchedSites, lotteriesById)
+        isLoading = false
+    }
 
     fun applyFilters() {
         displayList.clear()
@@ -79,6 +140,7 @@ fun CampsiteSearchScreen(navController: NavController) {
             matchesSearch && matchesProvince && matchesDate && matchesGuests
         }
         displayList.addAll(filtered)
+        rebuildMultiLotteries(filtered, lotteriesById)
     }
 
     Column(
@@ -140,7 +202,46 @@ fun CampsiteSearchScreen(navController: NavController) {
             LazyColumn(
                 modifier = Modifier.testTag("campsiteList")
             ) {
-                items(displayList) { campsite ->
+                items(visibleMultiLotteries, key = { item -> "multi_${item.lottery.id}" }) { item ->
+                    val namesLabel = item.sites.joinToString(" & ") { it.name }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Card(
+                        onClick = {
+                            val targetId = item.sites.firstOrNull()?.id.orEmpty()
+                            if (targetId.isNotBlank()) {
+                                navController.navigate("campsite_details/${Uri.encode(targetId)}")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("multiLotteryCard_${item.lottery.id}")
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Multiple Campsite Lottery",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Included Campsites: ${item.sites.joinToString(", ") { it.name }}",
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Registration: ${item.lottery.registrationStart} to ${item.lottery.registrationEnd}",
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Booking: ${item.lottery.bookingStart} to ${item.lottery.bookingEnd}",
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
+                items(displayList, key = { campsite -> campsite.id }) { campsite ->
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Card(

@@ -128,9 +128,6 @@ fun AppNav() {
             ReservationReviewScreen(navController, entry.arguments?.getString("reservationId").orEmpty())
         }
 
-        composable(route="notifications"){
-            NotificationHistoryScreen(navController = navController)
-        }
 
         // --- PART 2: OWNER & ADMIN FLOW ---
         composable("owner_menu") {

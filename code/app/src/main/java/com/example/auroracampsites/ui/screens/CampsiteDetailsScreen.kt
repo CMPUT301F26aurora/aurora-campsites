@@ -2,32 +2,29 @@ package com.example.auroracampsites.ui.screens
 
 import android.util.Log
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.graphics.asImageBitmap
-import com.example.auroracampsites.data.models.generateQRCode
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Text
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,14 +33,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Campsite
+import com.example.auroracampsites.data.models.Lottery
 import com.example.auroracampsites.data.models.Reservation
+import com.example.auroracampsites.data.models.generateQRCode
+import com.example.auroracampsites.data.models.memberSiteIds
+import com.example.auroracampsites.data.repository.CampsiteRepository
+import com.example.auroracampsites.data.repository.LotteryRepository
 import com.example.auroracampsites.data.repository.ReservationRepo
 import com.example.auroracampsites.data.repository.UserRepository
 import com.example.auroracampsites.data.repository.WaitListRepository
@@ -51,17 +57,16 @@ import com.example.auroracampsites.data.session.UserSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/**
- * Role/Pattern: Composable UI Screen (View) for displaying detailed campsite information.
- *
- * Purpose:
- * - Displays full campsite details, amenities, pricing, and availability.
- * - Manages waitlist sign-ups and lottery win/loss result notifications.
- *
- * Navigation & Connections:
- * - Connected from CampsiteSearchScreen when a user selects a campsite card.
- * - Uses the "Back to Search" action to return to the active search list.
- */
+private fun buildQrInfoForSite(site: Campsite): String = """
+    Campsite Name: ${site.name}
+    Location: ${site.location}
+    Rating: ${site.rating}
+    Max Occupancy: ${site.maxOccupancy}
+    Description: ${site.description}
+    Amenities: ${site.amenities}
+    Don't wait: Book today with Aurora Campsites!
+""".trimIndent()
+
 @Composable
 fun CampsiteDetailsScreen(
     navController: NavController,
@@ -69,13 +74,21 @@ fun CampsiteDetailsScreen(
     onBackClick: () -> Unit = { navController.popBackStack() }
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val campsiteRepository = remember { CampsiteRepository() }
+    val lotteryRepository = remember { LotteryRepository() }
     val reservationRepository = remember { ReservationRepo() }
     val context = LocalContext.current
     val currentUserId = remember(context) { UserSession.getCurrentUserId(context) }
     val userRepository = remember { UserRepository() }
     val waitListRepository = remember { WaitListRepository() }
 
-    var activeLottery by remember(campsite.id) { mutableStateOf<com.example.auroracampsites.data.models.Lottery?>(null) }
+    var activeLottery by remember(campsite.id) { mutableStateOf<Lottery?>(null) }
+    var lotteryMemberSites by remember(campsite.id) { mutableStateOf<List<Campsite>>(emptyList()) }
+    val isMultiSiteLottery = activeLottery != null && lotteryMemberSites.size > 1
+    val displayedSites = remember(campsite, lotteryMemberSites, isMultiSiteLottery) {
+        if (isMultiSiteLottery) lotteryMemberSites else listOf(campsite)
+    }
+
     val registrationOpen = activeLottery?.let { waitListRepository.registrationOpen(it) } == true
     var waitListStatus by remember(campsite.id, currentUserId) { mutableStateOf<String?>(null) }
     var isWaitListLoading by remember(campsite.id) { mutableStateOf(true) }
@@ -89,6 +102,9 @@ fun CampsiteDetailsScreen(
     var showLeaveConfirmation by remember(campsite.id) { mutableStateOf(false) }
     var showReservationDialog by remember(campsite.id) { mutableStateOf(false) }
     var hasAcceptedRules by remember(campsite.id, showReservationDialog) { mutableStateOf(false) }
+    var selectedWinSite by remember(campsite.id, displayedSites) {
+        mutableStateOf(displayedSites.firstOrNull() ?: campsite)
+    }
     var selectedBookingDate by remember(campsite.id) {
         mutableStateOf(campsite.availableDates.firstOrNull { it !in campsite.bookedDates } ?: "")
     }
@@ -96,15 +112,6 @@ fun CampsiteDetailsScreen(
     var isBookingSubmitting by remember(campsite.id) { mutableStateOf(false) }
     var bookingError by remember(campsite.id) { mutableStateOf("") }
     var showQRCode by remember(campsite.id) { mutableStateOf(false) }
-    val qrCodeInfo = """
-        Campsite Name: ${campsite.name}
-        Location: ${campsite.location}
-        Rating: ${campsite.rating}
-        Max Occupancy: ${campsite.maxOccupancy}
-        Description: ${campsite.description}
-        Amenities: ${campsite.amenities}
-        Don't wait: Book today with Aurora Campsites!
-    """.trimIndent()
 
     LaunchedEffect(campsite.id, currentUserId, refreshCount) {
         isWaitListLoading = true
@@ -112,8 +119,23 @@ fun CampsiteDetailsScreen(
         waitListError = ""
         try {
             require(campsite.id.isNotBlank())
-            activeLottery = waitListRepository.getActiveLottery(campsite.id)
-            waitListStatus = activeLottery?.let { waitListRepository.getWaitListEntry(campsite.id, currentUserId, it.id)?.status }
+            val initialLottery = waitListRepository.getActiveLottery(campsite.id)
+            if (initialLottery != null) {
+                lotteryRepository.autoLotteryDraw(initialLottery.id)
+            }
+            val currentLottery = waitListRepository.getActiveLottery(campsite.id) ?: initialLottery
+            activeLottery = currentLottery
+            lotteryMemberSites = if (currentLottery != null) {
+                currentLottery.memberSiteIds().mapNotNull { memberId ->
+                    if (memberId == campsite.id) campsite
+                    else runCatching { campsiteRepository.getCampsiteById(memberId) }.getOrNull()
+                }
+            } else {
+                emptyList()
+            }
+            waitListStatus = currentLottery?.let {
+                waitListRepository.getWaitListEntry(campsite.id, currentUserId, it.id)?.status
+            }
             statusLoaded = true
         } catch (e: CancellationException) {
             throw e
@@ -132,7 +154,6 @@ fun CampsiteDetailsScreen(
     ) {
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Back button to return to search list
         Button(
             onClick = onBackClick,
             modifier = Modifier.testTag("detailBackButton")
@@ -142,62 +163,176 @@ fun CampsiteDetailsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        SavedCampsitePhoto(campsite.imageBase64)
+        if (isMultiSiteLottery) {
+            val lottery = requireNotNull(activeLottery)
 
-        // Campsite Name
-        Text(
-            text = campsite.name,
-            fontSize = 28.sp
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Location: ${campsite.location}",
-            fontSize = 16.sp
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Rating: ${campsite.rating} / 5.0          •$${campsite.price} / night",
-            fontSize = 16.sp
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Max Occupancy: ${campsite.maxOccupancy}          •Available: ${campsite.availableDates}",
-            fontSize = 16.sp
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "About this Campsite",
-            fontSize = 20.sp
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = campsite.description,
-            fontSize = 14.sp
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "Amenities",
-            fontSize = 20.sp
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        campsite.amenities.forEach { amenity ->
             Text(
-                text = "• $amenity",
+                text = "Multiple Campsite Lottery",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Registration: ${lottery.registrationStart} to ${lottery.registrationEnd}",
+                fontSize = 14.sp
+            )
+            Text(
+                text = "Booking: ${lottery.bookingStart} to ${lottery.bookingEnd}",
+                fontSize = 14.sp
+            )
+            Text(
+                text = "Winners Selected: ${lottery.numberOfWinners}",
+                fontSize = 14.sp
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            displayedSites.forEach { site ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SavedCampsitePhoto(site.imageBase64)
+                        Text(text = site.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Location: ${site.location}", fontSize = 14.sp)
+                        Text(
+                            text = "Rating: ${site.rating} / 5.0   •$${site.price} / night",
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Max Occupancy: ${site.maxOccupancy}   •Available: ${site.availableDates}",
+                            fontSize = 14.sp
+                        )
+                        if (site.description.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(text = "About: ${site.description}", fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            SavedCampsitePhoto(campsite.imageBase64)
+
+            Text(
+                text = campsite.name,
+                fontSize = 28.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Location: ${campsite.location}",
+                fontSize = 16.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Rating: ${campsite.rating} / 5.0          •$${campsite.price} / night",
+                fontSize = 16.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Max Occupancy: ${campsite.maxOccupancy}          •Available: ${campsite.availableDates}",
+                fontSize = 16.sp
+            )
+
+            activeLottery?.let { lottery ->
+                val includedNames = if (lotteryMemberSites.isNotEmpty()) {
+                    lotteryMemberSites.joinToString(", ") { it.name }
+                } else {
+                    lottery.memberSiteIds().joinToString(", ")
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lotteryInfoCard")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Active Campsite Lottery",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Included Campsites: $includedNames",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Registration: ${lottery.registrationStart} to ${lottery.registrationEnd}",
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Booking: ${lottery.bookingStart} to ${lottery.bookingEnd}",
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Winners Selected: ${lottery.numberOfWinners}",
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "About this Campsite",
+                fontSize = 20.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = campsite.description,
                 fontSize = 14.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = if (isMultiSiteLottery) "Amenities by Campsite" else "Amenities",
+            fontSize = 20.sp
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        displayedSites.forEach { site ->
+            if (isMultiSiteLottery) {
+                Text(
+                    text = site.name,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (site.amenities.isEmpty()) {
+                Text(text = "• No amenities listed", fontSize = 14.sp)
+            } else {
+                site.amenities.forEach { amenity ->
+                    Text(
+                        text = "• $amenity",
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Waitlist / Lottery Action Section
         if (activeLottery != null && registrationOpen) {
@@ -230,18 +365,22 @@ fun CampsiteDetailsScreen(
                     .fillMaxWidth()
                     .testTag(if (hasJoinedLottery) "leaveWaitlistButton" else "joinWaitlistButton")
             ) {
-                Text(when {
-                    isWaitListLoading -> "Loading..."
-                    isWaitListSubmitting -> "Please wait..."
-                    hasJoinedLottery -> "Leave Waitlist"
-                    else -> "Join Waitlist"
-                })
+                Text(
+                    when {
+                        isWaitListLoading -> "Loading..."
+                        isWaitListSubmitting -> "Please wait..."
+                        hasJoinedLottery -> "Leave Waitlist"
+                        else -> "Join Waitlist"
+                    }
+                )
             }
 
             if (hasJoinedLottery) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "✓ You have successfully joined the waitlist for ${campsite.name}!",
+                    text = "✓ You have successfully joined the waitlist for ${
+                        if (isMultiSiteLottery) displayedSites.joinToString(" & ") { it.name } else campsite.name
+                    }!",
                     fontSize = 14.sp,
                     modifier = Modifier.testTag("waitlistConfirmationText")
                 )
@@ -278,22 +417,36 @@ fun CampsiteDetailsScreen(
             ) { Text("Refresh lottery status") }
         }
 
-        Button(onClick = { showQRCode = true }, modifier = Modifier.testTag("qrCodeButton")) {
-            Text("View QR Code")
+        Button(
+            onClick = { showQRCode = !showQRCode },
+            modifier = Modifier.testTag("qrCodeButton")
+        ) {
+            Text(if (isMultiSiteLottery) "View QR Codes" else "View QR Code")
         }
+
         if (showQRCode) {
-            val bitmap = remember(qrCodeInfo) { runCatching { generateQRCode(qrCodeInfo) }.getOrNull() }
-            Card(modifier = Modifier.fillMaxWidth().testTag("qrCodeCard")) {
-                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Campsite details QR code")
-                    if (bitmap != null) {
-                        Image(bitmap.asImageBitmap(), "Generated QR Campsite Code", Modifier.size(150.dp))
-                    } else Text("Unable to generate QR code.")
+            displayedSites.forEach { site ->
+                val info = remember(site) { buildQrInfoForSite(site) }
+                val bitmap = remember(info) { runCatching { generateQRCode(info) }.getOrNull() }
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(modifier = Modifier.fillMaxWidth().testTag("qrCodeCard_${site.id}")) {
+                    Column(
+                        Modifier.padding(16.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("${site.name} QR code", fontWeight = FontWeight.Medium)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (bitmap != null) {
+                            Image(bitmap.asImageBitmap(), "${site.name} QR Campsite Code", Modifier.size(150.dp))
+                        } else {
+                            Text("Unable to generate QR code.")
+                        }
+                    }
                 }
             }
         }
 
-        // US 01.03.01 & US 01.03.02: Lottery Result Notifications ---
+        // US 01.03.01, US 01.03.02 & US 01.04.02: Lottery Result Notifications ---
         if (hasWonLottery) {
             Spacer(modifier = Modifier.height(16.dp))
             Card(
@@ -308,18 +461,32 @@ fun CampsiteDetailsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "You have been selected for ${campsite.name}. Please select your reservation date to confirm.",
+                        text = if (isMultiSiteLottery) {
+                            "You won the multi-campsite lottery (${displayedSites.joinToString(" & ") { it.name }}). Please choose your campsite and reservation date to confirm."
+                        } else {
+                            "You have been selected for ${campsite.name}. Please select your reservation date to confirm."
+                        },
                         fontSize = 14.sp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
-                        onClick = { showReservationDialog = true },
+                        onClick = {
+                            val initialSite = displayedSites.firstOrNull() ?: campsite
+                            selectedWinSite = initialSite
+                            selectedBookingDate = initialSite.availableDates.firstOrNull { it !in initialSite.bookedDates } ?: ""
+                            bookingError = ""
+                            showReservationDialog = true
+                        },
                         enabled = !isBookingConfirmed && !isWaitListLoading && !isWaitListSubmitting,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("claimReservationButton")
                     ) {
-                        Text(if (isBookingConfirmed) "Reservation Confirmed!" else "Select & Confirm Booking Date")
+                        Text(
+                            if (isBookingConfirmed) "Reservation Confirmed!"
+                            else if (isMultiSiteLottery) "Choose Campsite & Booking Date"
+                            else "Select & Confirm Booking Date"
+                        )
                     }
                 }
             }
@@ -332,7 +499,9 @@ fun CampsiteDetailsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Not Selected for ${campsite.name}",
+                        text = "Not Selected for ${
+                            if (isMultiSiteLottery) displayedSites.joinToString(" & ") { it.name } else campsite.name
+                        }",
                         fontSize = 18.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -343,9 +512,7 @@ fun CampsiteDetailsScreen(
                 }
             }
         }
-
-    } // END OF MAIN COLUMN
-
+    }
 
     // Leave Waitlist Confirmation Dialog
     if (showLeaveConfirmation) {
@@ -393,16 +560,69 @@ fun CampsiteDetailsScreen(
         )
     }
 
-    // US 01.03.01 - Reservation Confirmation Dialog
+    // US 01.03.01 & US 01.04.02 - Reservation Confirmation Dialog (supports choosing site & date for multi-site win)
     if (showReservationDialog) {
+        val targetSite = if (isMultiSiteLottery) selectedWinSite else campsite
+        val openDatesForSite = targetSite.availableDates.filter { it !in targetSite.bookedDates }
+
         AlertDialog(
             onDismissRequest = { if (!isBookingSubmitting) showReservationDialog = false },
-            title = { Text("Select Reservation Date") },
+            title = { Text(if (isMultiSiteLottery) "Choose Campsite & Date" else "Select Reservation Date") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Selected Campsite: ${campsite.name}")
-                    Text("Price: $${campsite.price} / night")
-                    Spacer(modifier = Modifier.height(8.dp))
+                    if (isMultiSiteLottery) {
+                        Text(
+                            text = "Select Campsite:",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            displayedSites.forEach { siteOption ->
+                                FilterChip(
+                                    selected = selectedWinSite.id == siteOption.id,
+                                    enabled = !isBookingSubmitting,
+                                    onClick = {
+                                        selectedWinSite = siteOption
+                                        selectedBookingDate = siteOption.availableDates.firstOrNull { it !in siteOption.bookedDates } ?: ""
+                                        bookingError = ""
+                                    },
+                                    label = { Text(siteOption.name) },
+                                    modifier = Modifier.testTag("selectWinSite_${siteOption.id}")
+                                )
+                            }
+                        }
+                    }
+
+                    Text("Selected Campsite: ${targetSite.name}")
+                    Text("Price: $${targetSite.price} / night")
+
+                    if (openDatesForSite.isNotEmpty()) {
+                        Text(
+                            text = "Available Dates:",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            openDatesForSite.forEach { dateOption ->
+                                FilterChip(
+                                    selected = selectedBookingDate == dateOption,
+                                    enabled = !isBookingSubmitting,
+                                    onClick = {
+                                        selectedBookingDate = dateOption
+                                        bookingError = ""
+                                    },
+                                    label = { Text(dateOption) },
+                                    modifier = Modifier.testTag("selectWinDate_$dateOption")
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
                     TextField(
                         value = selectedBookingDate,
                         enabled = !isBookingSubmitting,
@@ -412,7 +632,6 @@ fun CampsiteDetailsScreen(
                             .fillMaxWidth()
                             .testTag("reservationDateInput")
                     )
-                    // US 02.11.01: Display campsite rules dynamically from Firestore
                     Text(
                         text = "Campsite Rules & Policies",
                         style = MaterialTheme.typography.titleSmall
@@ -432,11 +651,11 @@ fun CampsiteDetailsScreen(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             Text(
-                                text = campsite.rules.ifBlank { "No specific campsite rules provided by the owner." },
+                                text = targetSite.rules.ifBlank { "No specific campsite rules provided by the owner." },
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(
-                                text = "Cancellation policy: " + campsite.cancellationPolicy.ifBlank { "Not specified." },
+                                text = "Cancellation policy: " + targetSite.cancellationPolicy.ifBlank { "Not specified." },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -478,15 +697,16 @@ fun CampsiteDetailsScreen(
                             bookingError = "Please accept the campsite rules and policies."
                         } else if (!hasWonLottery || isWaitListLoading) {
                             bookingError = "You must win the lottery before booking."
-                        } else if (campsite.id.isBlank() ||
-                            selectedBookingDate !in campsite.availableDates ||
-                            selectedBookingDate in campsite.bookedDates
+                        } else if (targetSite.id.isBlank() ||
+                            selectedBookingDate !in targetSite.availableDates ||
+                            selectedBookingDate in targetSite.bookedDates
                         ) {
                             bookingError = "Please select a valid available date."
                         } else if (!isBookingSubmitting && !isBookingConfirmed) {
                             isBookingSubmitting = true
                             bookingError = ""
                             val date = selectedBookingDate
+                            val chosenSite = targetSite
                             coroutineScope.launch {
                                 try {
                                     userRepository.getOrCreateUser(currentUserId)
@@ -497,11 +717,11 @@ fun CampsiteDetailsScreen(
                                     } else {
                                         val newReservation = Reservation(
                                             userId = currentUserId,
-                                            campsiteId = campsite.id,
-                                            campsiteName = campsite.name,
-                                            location = campsite.location,
-                                            maximumOccupancy = campsite.maxOccupancy,
-                                            price = campsite.price,
+                                            campsiteId = chosenSite.id,
+                                            campsiteName = chosenSite.name,
+                                            location = chosenSite.location,
+                                            maximumOccupancy = chosenSite.maxOccupancy,
+                                            price = chosenSite.price,
                                             startDate = date,
                                             endDate = date,
                                             status = "ACTIVE",

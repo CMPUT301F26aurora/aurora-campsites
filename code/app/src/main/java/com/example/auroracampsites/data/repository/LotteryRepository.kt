@@ -5,6 +5,9 @@ import com.example.auroracampsites.data.models.memberSiteIds
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
+
+// US 02.05.01 - Automatically draw lottery winners
 
 /** Creates and reads lottery configurations in Firestore. */
 class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.getInstance()) {
@@ -45,6 +48,36 @@ class LotteryRepository(private val db: FirebaseFirestore = FirebaseFirestore.ge
         val snapshot = db.collection("lotteries").document(id).get().await()
         return snapshot.toObject(Lottery::class.java)?.copy(id = snapshot.id)
     }
+
+    /**
+     * Automatically draws winners if registration period has ended and booking has not ended.
+     * Returns the number of winners drawn, or null if no automatic draw is due.
+     */
+    suspend fun autoLotteryDraw(lotteryId: String): Int? {
+        if (lotteryId.isBlank()) return null
+        val lottery = getLotteryById(lotteryId) ?: return null
+        if (lottery.status != "REGISTRATION") return null
+
+        val today = LocalDate.now()
+        val regEnd = runCatching { LocalDate.parse(lottery.registrationEnd) }.getOrNull() ?: return null
+        val bookEnd = runCatching { LocalDate.parse(lottery.bookingEnd) }.getOrNull() ?: return null
+
+        if (!today.isAfter(regEnd) || today.isAfter(bookEnd)) return null
+
+        val primarySiteId = lottery.campsiteId.ifBlank { lottery.memberSiteIds().firstOrNull().orEmpty() }
+        if (primarySiteId.isBlank() || lottery.ownerId.isBlank()) return null
+
+        return try {
+            drawLottery(primarySiteId, lottery.ownerId, lottery.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IllegalStateException) {
+            // Another client/transaction already drew the lottery or entrants changed.
+            null
+        }
+    }
+
+
     /** Draws one round atomically, rejecting changes to the entrant set. */
     suspend fun drawLottery(campsiteId: String, ownerId: String, lotteryId: String): Int {
         require(campsiteId.isNotBlank() && ownerId.isNotBlank() && lotteryId.isNotBlank())
