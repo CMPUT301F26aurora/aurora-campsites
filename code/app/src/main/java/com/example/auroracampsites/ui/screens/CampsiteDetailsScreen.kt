@@ -1,6 +1,10 @@
 package com.example.auroracampsites.ui.screens
 
 import android.util.Log
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.auroracampsites.data.models.generateQRCode
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -91,6 +95,16 @@ fun CampsiteDetailsScreen(
     var isBookingConfirmed by remember(campsite.id) { mutableStateOf(false) }
     var isBookingSubmitting by remember(campsite.id) { mutableStateOf(false) }
     var bookingError by remember(campsite.id) { mutableStateOf("") }
+    var showQRCode by remember(campsite.id) { mutableStateOf(false) }
+    val qrCodeInfo = """
+        Campsite Name: ${campsite.name}
+        Location: ${campsite.location}
+        Rating: ${campsite.rating}
+        Max Occupancy: ${campsite.maxOccupancy}
+        Description: ${campsite.description}
+        Amenities: ${campsite.amenities}
+        Don't wait: Book today with Aurora Campsites!
+    """.trimIndent()
 
     LaunchedEffect(campsite.id, currentUserId, refreshCount) {
         isWaitListLoading = true
@@ -260,6 +274,21 @@ fun CampsiteDetailsScreen(
                 onClick = { refreshCount++ },
                 enabled = !isWaitListLoading && !isWaitListSubmitting && !isBookingSubmitting
             ) { Text("Refresh lottery status") }
+        }
+
+        Button(onClick = { showQRCode = true }, modifier = Modifier.testTag("qrCodeButton")) {
+            Text("View QR Code")
+        }
+        if (showQRCode) {
+            val bitmap = remember(qrCodeInfo) { runCatching { generateQRCode(qrCodeInfo) }.getOrNull() }
+            Card(modifier = Modifier.fillMaxWidth().testTag("qrCodeCard")) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Campsite details QR code")
+                    if (bitmap != null) {
+                        Image(bitmap.asImageBitmap(), "Generated QR Campsite Code", Modifier.size(150.dp))
+                    } else Text("Unable to generate QR code.")
+                }
+            }
         }
 
         // US 01.03.01 & US 01.03.02: Lottery Result Notifications ---
