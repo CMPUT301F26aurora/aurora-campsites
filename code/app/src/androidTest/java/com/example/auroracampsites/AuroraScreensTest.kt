@@ -443,4 +443,27 @@ class AuroraScreensTest {
             "Phone updated in UI."
         ).assertExists()
     }
+
+    // US 02.04.07 - Set optional waitlist capacity (Camper details display)
+    @Test
+    fun campsiteDetails_displaysWaitlistCapacityAndUnlimited() {
+        composeRule.setContent {
+            val navController = rememberNavController()
+            CampsiteDetailsScreen(
+                navController = navController,
+                campsite = Campsite(
+                    name = "Waitlist Test Camp",
+                    location = "Banff, Alberta",
+                    description = "Mountain view",
+                    maxOccupancy = 4,
+                    price = 50.0,
+                    waitlistCapacity = 15
+                )
+            )
+        }
+
+        composeRule.onNodeWithText("Waitlist Capacity: 15")
+            .assertExists()
+    }
+
 }

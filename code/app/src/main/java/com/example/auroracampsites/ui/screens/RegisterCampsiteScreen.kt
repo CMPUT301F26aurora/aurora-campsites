@@ -4,6 +4,8 @@ package com.example.auroracampsites.ui.screens
 //US 02.01.02 - As a campsite owner, I want to provide campsite details
 //             including name, location, description, maximum occupancy,
 //             map location, optional image, and tags.
+// US 02.04.07 - As a campsite owner, I want to optionally set a capacity
+//              for my lottery waitlist.
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +53,7 @@ fun RegisterCampsiteScreen(
     var cancellationPolicy by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    var waitlistCapacity by remember { mutableStateOf("") }
 
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     var success by remember { mutableStateOf(false) }
@@ -151,15 +154,16 @@ fun RegisterCampsiteScreen(
                     }
                 }
                 Box(Modifier.weight(1f)) {
-                    CampsiteFormField(
-                        "Price ($ / Night)",
-                        price,
-                        keyboardType = KeyboardType.Decimal
-                    ) {
-                        price = it
-                    }
+                    CampsiteFormField("Price ($ / Night)",price,keyboardType = KeyboardType.Decimal){price = it}
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            CampsiteFormField(
+                label = "Max Waitlist Capacity (Optional - leave blank for unlimited)",
+                value = waitlistCapacity,
+                keyboardType = KeyboardType.Number,
+                onValueChange = { waitlistCapacity = it }
+            )
 
             CampsiteFormField(
                 "Available Date (YYYY-MM-DD)",
@@ -223,6 +227,9 @@ fun RegisterCampsiteScreen(
                 onClick = {
                     val parsedOccupancy = occupancy.trim().toIntOrNull()
                     val parsedPrice = price.trim().toDoubleOrNull()
+                    val trimmedCapacity = waitlistCapacity.trim()
+                    val parsedWaitlistCapacity = if (trimmedCapacity.isEmpty()) null else trimmedCapacity.toIntOrNull()
+                    val validCapacity = trimmedCapacity.isEmpty() || (parsedWaitlistCapacity != null && parsedWaitlistCapacity > 0)
 
                     val dates = availableDate.split(",")
                         .map { it.trim() }

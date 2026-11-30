@@ -36,6 +36,7 @@ data class Campsite (
     val description: String = "",
     val amenities: List<String> = emptyList(),
     val hasActiveLottery: Boolean = false,
+    val waitlistCapacity: Int? = null,
     val isWaitlistFull: Boolean = false,
     val isWinner: Boolean = false,
     val isLoser: Boolean = false,
