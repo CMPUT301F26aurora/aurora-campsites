@@ -16,7 +16,7 @@ fun AppNav() {
 
     NavHost(
         navController = navController,
-        startDestination = "campsite_search"
+        startDestination = "register_campsite"
     ) {
 
 
@@ -80,6 +80,8 @@ fun AppNav() {
         composable("halfway_checkpoint") {
             HalfwayCheckpointScreen(navController = navController)
         }
+
+
     }
 }
 
