@@ -4,6 +4,8 @@ package com.example.auroracampsites.ui.screens
 //US 02.01.02 - As a campsite owner, I want to provide campsite details
 //             including name, location, description, maximum occupancy,
 //             map location, optional image, and tags.
+// US 02.04.07 - As a campsite owner, I want to optionally set a capacity
+//              for my lottery waitlist.
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +47,7 @@ fun RegisterCampsiteScreen(
     var cancellationPolicy by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    var waitlistCapacity by remember { mutableStateOf("") }
 
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     var success by remember { mutableStateOf(false) }
@@ -119,6 +122,13 @@ fun RegisterCampsiteScreen(
                     CampsiteFormField("Price ($ / Night)", price, keyboardType = KeyboardType.Number) { price = it }
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            CampsiteFormField(
+                label = "Max Waitlist Capacity (Optional - leave blank for unlimited)",
+                value = waitlistCapacity,
+                keyboardType = KeyboardType.Number,
+                onValueChange = { waitlistCapacity = it }
+            )
 
             CampsiteFormField("Available Date (YYYY-MM-DD)", availableDate) { availableDate = it }
             CampsiteFormField("Cancellation Policy", cancellationPolicy, minLines = 2) { cancellationPolicy = it }
@@ -160,10 +170,14 @@ fun RegisterCampsiteScreen(
                 onClick = {
                     val parsedOccupancy = occupancy.toIntOrNull() ?: 0
                     val parsedPrice = price.toDoubleOrNull() ?: 0.0
+                    val trimmedCapacity = waitlistCapacity.trim()
+                    val parsedWaitlistCapacity = if (trimmedCapacity.isEmpty()) null else trimmedCapacity.toIntOrNull()
+                    val validCapacity = trimmedCapacity.isEmpty() || (parsedWaitlistCapacity != null && parsedWaitlistCapacity > 0)
                     val valid = campsiteName.isNotBlank() &&
                             location.isNotBlank() &&
                             description.isNotBlank() &&
-                            parsedOccupancy > 0
+                            parsedOccupancy > 0 &&
+                            validCapacity
 
                     if (valid) {
                         showError = false
@@ -178,7 +192,8 @@ fun RegisterCampsiteScreen(
                                 availableDates = availableDate.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                                 cancellationPolicy = cancellationPolicy,
                                 rules = rules,
-                                amenities = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                amenities = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                                waitlistCapacity = parsedWaitlistCapacity
                             )
                             repository.addCampsite(newCampsite)
                             success = true
@@ -199,7 +214,6 @@ fun RegisterCampsiteScreen(
                 Text("Register Campsite", fontWeight = FontWeight.Bold)
             }
 
-            Spacer(Modifier.height(32.dp))
         }
     }
 }

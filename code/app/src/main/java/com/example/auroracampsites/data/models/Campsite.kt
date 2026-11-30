@@ -36,6 +36,7 @@ data class Campsite (
     val description: String = "Beautiful scenic campsite with modern facilities.",
     val amenities: List<String> = listOf("Fire Pit", "Picnic Table", "Water Hookup"),
     val hasActiveLottery: Boolean = true,
+    val waitlistCapacity: Int? = null,
     val isWaitlistFull: Boolean = false,
     val isWinner: Boolean = false,
     val isLoser: Boolean = false,

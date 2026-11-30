@@ -121,6 +121,12 @@ fun CampsiteDetailsScreen(
             fontSize = 16.sp
         )
 
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Waitlist Capacity: ${campsite.waitlistCapacity ?: "Unlimited"}",
+            fontSize = 16.sp
+        )
+
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(

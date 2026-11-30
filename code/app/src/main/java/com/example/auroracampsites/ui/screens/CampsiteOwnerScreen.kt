@@ -3,6 +3,7 @@
  * US 02.03.01 - View my campsites
  * US 02.04.03 - View campsite details
  * US 02.01.03 - Edit campsite information
+ *  US 02.04.07 - Set optional waitlist capacity
  * US 03.01.01 - Admin/Owner removal of registered campsites
  */
 
@@ -71,6 +72,8 @@ fun CampsiteOwnerScreen(
     var cancellationPolicy by remember { mutableStateOf("") }
     var rules by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    var waitlistCapacity by remember { mutableStateOf("") }
+    var showEditError by remember { mutableStateOf(false) }
 
     val selectedCampsite = if (campsites.isNotEmpty() && selectedIndex in campsites.indices) {
         campsites[selectedIndex]
@@ -157,6 +160,7 @@ fun CampsiteOwnerScreen(
                     OwnerInfo("Location", selectedCampsite.location)
                     OwnerInfo("Description / Amenities", selectedCampsite.description)
                     OwnerInfo("Maximum Occupancy", selectedCampsite.maxOccupancy.toString())
+                    OwnerInfo("Waitlist Capacity", selectedCampsite.waitlistCapacity?.toString() ?: "Unlimited")
                     OwnerInfo("Price ($ / Night)", selectedCampsite.price.toString())
                     OwnerInfo(
                         label = "Available Dates",
@@ -177,6 +181,8 @@ fun CampsiteOwnerScreen(
                             cancellationPolicy = selectedCampsite.cancellationPolicy
                             rules = selectedCampsite.rules
                             tags = selectedCampsite.amenities.joinToString(", ")
+                            waitlistCapacity = selectedCampsite.waitlistCapacity?.toString() ?: ""
+                            showEditError = false
                             currentPage = "edit"
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -204,15 +210,33 @@ fun CampsiteOwnerScreen(
                     OwnerInput("Description / Amenities", description) { description = it }
                     OwnerInput("Maximum Occupancy", occupancy) { occupancy = it }
                     OwnerInput("Price ($ / Night)", price) { price = it }
+                    OwnerInput("Max Waitlist Capacity (Optional - leave blank for unlimited)", waitlistCapacity) { waitlistCapacity = it }
                     OwnerInput("Available Date", availableDate) { availableDate = it }
                     OwnerInput("Cancellation Policy", cancellationPolicy) { cancellationPolicy = it }
                     OwnerInput("Campsite Rules", rules) { rules = it }
                     OwnerInput("Tags", tags) { tags = it }
 
+                    if (showEditError) {
+                        Text(
+                            text = "Waitlist capacity must be a positive number or left blank.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = {
+                            val trimmedCapacity = waitlistCapacity.trim()
+                            val parsedWaitlistCapacity = if (trimmedCapacity.isEmpty()) null else trimmedCapacity.toIntOrNull()
+                            val validCapacity = trimmedCapacity.isEmpty() || (parsedWaitlistCapacity != null && parsedWaitlistCapacity > 0)
+
+                            if (!validCapacity) {
+                                showEditError = true
+                                return@Button
+                            }
+                            showEditError = false
+
                             val updatedCampsite = selectedCampsite.copy(
                                 name = campsiteName,
                                 location = location,
@@ -222,7 +246,8 @@ fun CampsiteOwnerScreen(
                                 availableDates = availableDate.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                                 cancellationPolicy = cancellationPolicy,
                                 rules = rules,
-                                amenities = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                amenities = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                                waitlistCapacity = parsedWaitlistCapacity
                             )
                             coroutineScope.launch {
                                 repository.addCampsite(updatedCampsite)
@@ -252,6 +277,7 @@ fun CampsiteOwnerScreen(
                     OwnerInfo("Description / Amenities", selectedCampsite.description)
                     OwnerInfo("Maximum Occupancy", selectedCampsite.maxOccupancy.toString())
                     OwnerInfo("Price ($ / Night)", selectedCampsite.price.toString())
+                    OwnerInfo("Waitlist Capacity", selectedCampsite.waitlistCapacity?.toString() ?: "Unlimited")
                     OwnerInfo(label = "Available Dates", value = selectedCampsite.availableDates.joinToString(", "))
                     OwnerInfo("Cancellation Policy", selectedCampsite.cancellationPolicy)
                     OwnerInfo("Campsite Rules", selectedCampsite.rules)
