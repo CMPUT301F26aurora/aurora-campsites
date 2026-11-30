@@ -269,6 +269,21 @@ fun HalfwayCheckpointScreen(
                                 roundError = ""
                                 round = lotteryRepository.getLotteryById(campsite.activeLotteryId)
                                 if (round == null) roundError = "Lottery not found."
+                                // US 02.05.01: automatic draw while the owner page is open.
+                                val candidate = round
+                                if (candidate != null && candidate.campsiteId == campsite.id &&
+                                    candidate.ownerId == currentOwnerId && candidate.status == "REGISTRATION") {
+                                    val today = java.time.LocalDate.now()
+                                    if (today.isAfter(java.time.LocalDate.parse(candidate.registrationEnd)) &&
+                                        !today.isAfter(java.time.LocalDate.parse(candidate.bookingEnd))) {
+                                        try {
+                                            val count = lotteryRepository.drawLottery(campsite.id, currentOwnerId, candidate.id)
+                                            drawMessage = "Automatically drawn: $count winner(s)."
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (e: Exception) { roundError = e.message ?: "Automatic draw failed. Retry manually." }
+                                        round = lotteryRepository.getLotteryById(candidate.id)
+                                    }
+                                }
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { roundError = e.message ?: "Unable to load lottery." }
                         }
