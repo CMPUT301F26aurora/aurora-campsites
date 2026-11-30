@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Campsite
 import com.example.auroracampsites.data.repository.CampsiteRepository
+import com.example.auroracampsites.data.repository.ImageRepository
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -55,16 +56,20 @@ fun RegisterCampsiteScreen(
     var success by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val imageRepository = remember { ImageRepository() }
     val scrollState = rememberScrollState()
+    val campsiteId = remember { UUID.randomUUID().toString() }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         selectedImage = uri
     }
-    val context = LocalContext.current
     val currentOwnerId = remember(context) {
         UserSession.getCurrentUserId(context)
     }
@@ -112,28 +117,72 @@ fun RegisterCampsiteScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            CampsiteFormField("Campsite Name", campsiteName) { campsiteName = it }
-            CampsiteFormField("Location / Map Location", mapLocation.ifEmpty { location }) {
+            CampsiteFormField("Campsite Name", campsiteName) {
+                campsiteName = it
+            }
+
+            CampsiteFormField(
+                "Location / Map Location",
+                mapLocation.ifEmpty { location }
+            ) {
                 location = it
                 mapLocation = it
             }
-            CampsiteFormField("Description / Amenities", description, minLines = 3) { description = it }
+
+            CampsiteFormField(
+                "Description / Amenities",
+                description,
+                minLines = 3
+            ) {
+                description = it
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(Modifier.weight(1f)) {
-                    CampsiteFormField("Max Occupancy", occupancy, keyboardType = KeyboardType.Number) { occupancy = it }
+                    CampsiteFormField(
+                        "Max Occupancy",
+                        occupancy,
+                        keyboardType = KeyboardType.Number
+                    ) {
+                        occupancy = it
+                    }
                 }
                 Box(Modifier.weight(1f)) {
-                    CampsiteFormField("Price ($ / Night)", price, keyboardType = KeyboardType.Number) { price = it }
+                    CampsiteFormField(
+                        "Price ($ / Night)",
+                        price,
+                        keyboardType = KeyboardType.Decimal
+                    ) {
+                        price = it
+                    }
                 }
             }
 
-            CampsiteFormField("Available Date (YYYY-MM-DD)", availableDate) { availableDate = it }
-            CampsiteFormField("Cancellation Policy", cancellationPolicy, minLines = 2) { cancellationPolicy = it }
-            CampsiteFormField("Campsite Rules", rules, minLines = 2) { rules = it }
+            CampsiteFormField(
+                "Available Date (YYYY-MM-DD)",
+                availableDate
+            ) {
+                availableDate = it
+            }
+
+            CampsiteFormField(
+                "Cancellation Policy",
+                cancellationPolicy,
+                minLines = 2
+            ) {
+                cancellationPolicy = it
+            }
+
+            CampsiteFormField(
+                "Campsite Rules",
+                rules,
+                minLines = 2
+            ) {
+                rules = it
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -141,7 +190,9 @@ fun RegisterCampsiteScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional Image", fontSize = 14.sp)
+
                     Spacer(Modifier.height(4.dp))
+
                     OutlinedButton(
                         onClick = { imagePicker.launch("image/*") },
                         enabled = !isSubmitting,
