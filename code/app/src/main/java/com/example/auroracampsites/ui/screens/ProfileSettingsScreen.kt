@@ -12,10 +12,12 @@ package com.example.auroracampsites.ui.screens
 - deletion of their profile.
  */
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -40,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.auroracampsites.data.session.UserSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.auroracampsites.data.repository.UserRepository
 
 /**
@@ -183,6 +190,7 @@ fun ProfileSettingsScreen(
     backendMessage: String = "",
     notificationsEnabled: Boolean = true
 ) {
+    val context = LocalContext.current
     var currentName by remember(profile.name) { mutableStateOf(profile.name) }
     var currentEmail by remember(profile.email) { mutableStateOf(profile.email) }
     var currentPhone by remember(profile.phoneNumber) { mutableStateOf(profile.phoneNumber) }
@@ -191,7 +199,28 @@ fun ProfileSettingsScreen(
     var newEmail by remember { mutableStateOf("") }
     var newPhone by remember { mutableStateOf("") }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    var avatarBitmap by remember(selectedImage) { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf("") }
+
+    LaunchedEffect(selectedImage) {
+        val uri = selectedImage
+        if (uri == null) {
+            avatarBitmap = null
+            return@LaunchedEffect
+        }
+        avatarBitmap = withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input)?.asImageBitmap()
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (_: Exception) {
+                null
+            }
+        }
+        message = if (avatarBitmap != null) "Image preview only. Not saved." else "Unable to read image."
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -199,7 +228,7 @@ fun ProfileSettingsScreen(
         if (uri != null) {
             selectedImage = uri
             onUpdateImage(uri)
-            message = "Image selected. Save integration pending."
+            message = ""
         }
     }
 
@@ -279,10 +308,20 @@ fun ProfileSettingsScreen(
                             .background(Color(0xFFE6E6E6)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (selectedImage == null) "Image" else "Selected",
-                            color = Color.Gray
-                        )
+                        val bitmap = avatarBitmap
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "Profile picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = if (selectedImage == null) "Image" else "Preview unavailable",
+                                color = Color.Gray
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(14.dp))
