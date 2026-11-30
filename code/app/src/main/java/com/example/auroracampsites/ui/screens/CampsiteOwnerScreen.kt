@@ -184,6 +184,17 @@ fun CampsiteOwnerScreen(
                     OwnerInfo("Campsite Rules", selectedCampsite.rules)
                     OwnerInfo("Tags", selectedCampsite.amenities.joinToString(", "))
 
+                    OutlinedButton(
+                        onClick = {
+                            navController.navigate(
+                                "campsite_details/${android.net.Uri.encode(selectedCampsite.id)}"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("View QR Code")
+                    }
+
                     Button(
                         onClick = {
                             campsiteName = selectedCampsite.name
