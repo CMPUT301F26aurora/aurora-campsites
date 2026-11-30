@@ -1,9 +1,8 @@
 package com.example.auroracampsites.ui.screens
 
 /* US 01.05.01 - Confirm reservation.
- * US 01.05.02 - Share confirmation or export CSV.
+- US 01.05.02 - Share confirmation (in-app notification) or export CSV.
  */
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.Reservation
+import com.example.auroracampsites.data.repository.CommunicationRepository
 import com.example.auroracampsites.data.repository.ReservationRepo
 import com.example.auroracampsites.data.session.UserSession
 import kotlinx.coroutines.CancellationException
@@ -38,7 +38,9 @@ fun BookingConfirmationScreen(
     reservationId: String = ""
 ) {
     val context = LocalContext.current
+    val userId = remember(context) { UserSession.getCurrentUserId(context) }
     val repository = remember { ReservationRepo() }
+    val communicationRepository = remember { CommunicationRepository() }
     val scope = rememberCoroutineScope()
     var reservation by remember(reservationId) { mutableStateOf<Reservation?>(null) }
     var loading by remember(reservationId) { mutableStateOf(true) }
@@ -46,17 +48,20 @@ fun BookingConfirmationScreen(
     var message by remember { mutableStateOf("") }
     var retry by remember { mutableStateOf(0) }
     var exporting by remember { mutableStateOf(false) }
+    var sendingNotification by remember { mutableStateOf(false) }
+
     LaunchedEffect(reservationId, retry) {
         loading = true
         error = ""
         reservation = null
         try {
-            reservation = repository.getReservationById(reservationId, UserSession.getCurrentUserId(context))
+            reservation = repository.getReservationById(reservationId, userId)
             if (reservation == null) error = "Reservation not found."
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = "Unable to load reservation." }
         finally { loading = false }
     }
+
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val item = reservation
         if (uri != null && item != null) {
@@ -73,6 +78,7 @@ fun BookingConfirmationScreen(
             }
         }
     }
+
     Surface(modifier = modifier.fillMaxSize().padding(14.dp), shape = RoundedCornerShape(10.dp), border = BorderStroke(1.5.dp, Color.LightGray)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("AURORA CAMPSITES", fontSize = 25.sp)
@@ -93,16 +99,33 @@ fun BookingConfirmationScreen(
                     Text("Reservation ID: ${item.id}")
                     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(5.dp), color = Color(0xFFE6E6E9), border = BorderStroke(1.dp, Color.Gray)) {
                         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            OutlinedButton(onClick = {
-                                if (onSendNotification != null) onSendNotification() else {
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "Reservation ${item.id}: ${item.campsiteName}, ${item.startDate} to ${item.endDate}")
+                            // US 01.05.02 - Send confirmation notification to user's Notifications screen
+                            OutlinedButton(
+                                onClick = {
+                                    if (onSendNotification != null) {
+                                        onSendNotification()
+                                    } else {
+                                        sendingNotification = true
+                                        message = ""
+                                        scope.launch {
+                                            try {
+                                                communicationRepository.sendReservationConfirmationNotification(userId, item)
+                                                message = "Confirmation sent to Notifications!"
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                message = e.message ?: "Unable to send confirmation notification."
+                                            } finally {
+                                                sendingNotification = false
+                                            }
+                                        }
                                     }
-                                    try { context.startActivity(Intent.createChooser(intent, "Share reservation")) }
-                                    catch (e: Exception) { message = "Unable to share reservation." }
-                                }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Share Confirmation") }
+                                },
+                                enabled = !sendingNotification,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (sendingNotification) "Sending..." else "Send Notification")
+                            }
                             Text("or")
                             OutlinedButton(onClick = {
                                 if (onDownloadCsv != null) onDownloadCsv() else export.launch("reservation-${item.id}.csv")

@@ -182,7 +182,6 @@ class AuroraScreensTest {
     }
 
     // US 02.01.01 / US 02.01.02 - Register campsite
-    // US 02.01.01 / US 02.01.02 - Register campsite
     @Test
     fun registerCampsite_validFormWorks() {
         composeRule.setContent {

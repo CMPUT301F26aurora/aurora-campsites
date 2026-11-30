@@ -1,5 +1,6 @@
 package com.example.auroracampsites.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,7 +27,15 @@ fun NotificationHistoryScreen(navController: NavController, onBackClick: () -> U
     LaunchedEffect(id, refresh) {
         loading = true; error = ""; records = emptyList()
         try {
-            records = (repo.notifications(id).map { (it.sentAt?.seconds ?: 0L) to "Notification: ${it.message}" } + repo.messages(id).map { (it.timeSent?.seconds ?: 0L) to "Reservation message: ${it.message}\nReservation: ${it.reservationID}" }).sortedByDescending { it.first }
+            val loaded = (
+                    repo.notifications(id).map { (it.sentAt?.seconds ?: 0L) to "Notification: ${it.message}" } +
+                            repo.messages(id).map { (it.timeSent?.seconds ?: 0L) to "Reservation message: ${it.message}\nReservation: ${it.reservationID}" }
+                    ).sortedByDescending { it.first }
+            records = loaded
+            val newestSec = loaded.maxOfOrNull { it.first } ?: 0L
+            if (newestSec > 0L) {
+                context.getSharedPreferences("notifs", Context.MODE_PRIVATE).edit().putLong("seen_$id", newestSec).apply()
+            }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Unable to load inbox." }
         finally { loading = false }
