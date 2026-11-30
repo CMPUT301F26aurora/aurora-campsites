@@ -1,12 +1,15 @@
 
 package com.example.auroracampsites.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.*
@@ -22,12 +25,15 @@ import androidx.navigation.NavController
 import com.example.auroracampsites.data.models.UploadedImage
 import com.example.auroracampsites.data.repository.ImageRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable
 fun AdminBrowseImagesScreen(navController: NavController) {
 
     val repository = remember { ImageRepository() }
+    val coroutineScope = rememberCoroutineScope()
 
     var images by remember {
         mutableStateOf<List<UploadedImage>>(emptyList())
@@ -44,13 +50,26 @@ fun AdminBrowseImagesScreen(navController: NavController) {
     var loading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf("") }
 
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
         try {
             images = repository.fetchImages()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             errorMessage = "Unable to load images."
         } finally {
             loading = false
+        }
+    }
+
+    BackHandler(enabled = selectedImage != null) {
+        if (!isDeleting) {
+            selectedImage = null
+            deleteError = ""
         }
     }
 
@@ -75,6 +94,13 @@ fun AdminBrowseImagesScreen(navController: NavController) {
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .then(
+                if (selectedImage != null) {
+                    Modifier.verticalScroll(rememberScrollState())
+                } else {
+                    Modifier
+                }
+            )
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -92,10 +118,12 @@ fun AdminBrowseImagesScreen(navController: NavController) {
             onClick = {
                 if (selectedImage != null) {
                     selectedImage = null
+                    deleteError = ""
                 } else {
                     navController.popBackStack()
                 }
             },
+            enabled = !isDeleting,
             modifier = Modifier.align(Alignment.Start)
         ) {
             Text("Back")
@@ -200,13 +228,14 @@ fun AdminBrowseImagesScreen(navController: NavController) {
                         Arrangement.spacedBy(12.dp)
                 ) {
 
-                    items(filteredImages) { image ->
+                    items(filteredImages, key = { it.id }) { image ->
 
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedImage = image
+                                    deleteError = ""
                                 }
                         ) {
 
@@ -239,18 +268,18 @@ fun AdminBrowseImagesScreen(navController: NavController) {
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
 
             UploadedImageView(
                 image = image,
                 repository = repository,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp),
+                    .height(220.dp),
                 contentScale = ContentScale.Fit
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
             Text("Source: ${image.sourceType}")
 
@@ -258,17 +287,93 @@ fun AdminBrowseImagesScreen(navController: NavController) {
 
             Text("Source ID: ${image.sourceId}")
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
 
             OutlinedButton(
                 onClick = {
-                    // Image removal will be implemented next.
+                    showDeleteDialog = true
                 },
-                enabled = false,
+                enabled = !isDeleting,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Remove Image")
+                Text(
+                    if (isDeleting) "Removing..."
+                    else "Remove Image"
+                )
             }
+
+            if (deleteError.isNotEmpty()) {
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = deleteError,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            if (showDeleteDialog) {
+
+                AlertDialog(
+                    onDismissRequest = {
+                        showDeleteDialog = false
+                    },
+                    title = {
+                        Text("Remove Image")
+                    },
+                    text = {
+                        Text(
+                            "Are you sure you want to remove this image? "
+
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteDialog = false
+                                isDeleting = true
+                                deleteError = ""
+
+                                coroutineScope.launch {
+                                    try {
+                                        repository.deleteImage(image)
+
+                                        images = images.filter {
+                                            it.id != image.id
+                                        }
+
+                                        selectedImage = null
+
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        deleteError =
+                                            "Unable to remove image. Please try again."
+                                    } finally {
+                                        isDeleting = false
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = "Remove",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteDialog = false
+                            }
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
