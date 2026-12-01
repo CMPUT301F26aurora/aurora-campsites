@@ -133,6 +133,12 @@ fun AppNav() {
         composable("owner_menu") {
             OwnerMenuScreen(navController)
         }
+
+        // US 02.10.02 - View sent notifications
+        composable("owner_sent_notifications") {
+            OwnerSentNotificationsScreen(navController)
+        }
+
         // US 02.08.01 - Owner rejects reservations
         composable("owner_reservations") {
             OwnerReservationsScreen(navController)
@@ -158,6 +164,8 @@ fun AppNav() {
         composable("admin_browse_images") {
             AdminBrowseImagesScreen(navController = navController)
         }
+
+
 
 
         // --- PART 3: PROFILE & SYSTEM SETTINGS ---

@@ -101,6 +101,20 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
         return snapshot.toObjects(Message::class.java)
             .sortedByDescending { it.timeSent }
     }
+    suspend fun fetchSentNotifications(ownerId: String): List<Notification> {
+        if (ownerId.isBlank()) {
+            return emptyList()
+        }
+
+        val snapshot = db.collection("notifications")
+            .whereEqualTo("entrantID", ownerId)
+            .get(Source.SERVER)
+            .await()
+
+        return snapshot.toObjects(Notification::class.java)
+            .filter { it.type == "WAITLIST" }
+            .sortedByDescending { it.sentAt }
+    }
     suspend fun getMessageReservation(reservationId: String): Reservation? {
         if (reservationId.isBlank()) {
             return null
@@ -113,4 +127,5 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
 
         return snapshot.toObject(Reservation::class.java)
     }
+
 }

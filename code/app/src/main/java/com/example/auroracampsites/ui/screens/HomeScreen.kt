@@ -232,6 +232,12 @@ fun OwnerMenuScreen(navController: NavController) {
                 navController
             )
 
+            HomeLink(
+                "Sent Notifications",
+                "owner_sent_notifications",
+                navController
+            )
+
             TextButton(
                 onClick = { navController.popBackStack() },
                 modifier = Modifier.fillMaxWidth()
