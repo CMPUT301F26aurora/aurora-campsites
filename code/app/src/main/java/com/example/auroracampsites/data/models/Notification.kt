@@ -19,5 +19,7 @@ data class Notification(
     //will map to id in user data class
     val entrantID: String="",
     val message: String="",
-    val sentAt: Timestamp? =null
+    val sentAt: Timestamp? =null,
+    val type: String = "UNKNOWN",
+    val status: String = "UNKNOWN"
 )
