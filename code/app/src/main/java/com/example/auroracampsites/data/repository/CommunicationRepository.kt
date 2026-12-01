@@ -18,7 +18,9 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
                 "recipientID" to userId,
                 "entrantID" to userId,
                 "message" to summary,
-                "sentAt" to FieldValue.serverTimestamp()
+                "sentAt" to FieldValue.serverTimestamp(),
+                "type" to "BOOKING_CONFIRMATION",
+                "status" to "SENT"
             )
         ).await()
     }
@@ -61,7 +63,19 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
             }
             recipients.forEach { id ->
                 val ref = db.collection("notifications").document()
-                tx.set(ref, mapOf("id" to ref.id, "recipientID" to id, "entrantID" to owner, "message" to body.trim(), "sentAt" to FieldValue.serverTimestamp()))
+
+                tx.set(
+                    ref,
+                    mapOf(
+                        "id" to ref.id,
+                        "recipientID" to id,
+                        "entrantID" to owner,
+                        "message" to body.trim(),
+                        "sentAt" to FieldValue.serverTimestamp(),
+                        "type" to "WAITLIST",
+                        "status" to "SENT"
+                    )
+                )
             }
             recipients.size
         }.await()
@@ -69,4 +83,22 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
 
     suspend fun notifications(id: String): List<Notification> = db.collection("notifications").whereEqualTo("recipientID", id).get(Source.SERVER).await().documents.mapNotNull { it.toObject(Notification::class.java) }
     suspend fun messages(id: String): List<Message> = db.collection("messages").whereEqualTo("recipientID", id).get(Source.SERVER).await().documents.mapNotNull { it.toObject(Message::class.java) }
+
+    suspend fun fetchAllNotifications(): List<Notification> {
+        val snapshot = db.collection("notifications")
+            .get(Source.SERVER)
+            .await()
+
+        return snapshot.toObjects(Notification::class.java)
+            .sortedByDescending { it.sentAt }
+    }
+
+    suspend fun fetchAllMessages(): List<Message> {
+        val snapshot = db.collection("messages")
+            .get(Source.SERVER)
+            .await()
+
+        return snapshot.toObjects(Message::class.java)
+            .sortedByDescending { it.timeSent }
+    }
 }
