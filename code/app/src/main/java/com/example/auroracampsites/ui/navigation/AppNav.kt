@@ -175,6 +175,10 @@ fun AppNav() {
         composable("halfway_checkpoint") {
             HalfwayCheckpointScreen(navController = navController)
         }
+
+        composable("admin_notification_logs") {
+            AdminNotificationLogsScreen(navController)
+        }
     }
 }
 
