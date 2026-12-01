@@ -179,6 +179,10 @@ fun AppNav() {
         composable("admin_notification_logs") {
             AdminNotificationLogsScreen(navController)
         }
+
+        composable("admin_owner_message_logs") {
+            AdminOwnerMessageLogsScreen(navController)
+        }
     }
 }
 

@@ -101,4 +101,16 @@ class CommunicationRepository(private val db: FirebaseFirestore = FirebaseFirest
         return snapshot.toObjects(Message::class.java)
             .sortedByDescending { it.timeSent }
     }
+    suspend fun getMessageReservation(reservationId: String): Reservation? {
+        if (reservationId.isBlank()) {
+            return null
+        }
+
+        val snapshot = db.collection("reservations")
+            .document(reservationId)
+            .get(Source.SERVER)
+            .await()
+
+        return snapshot.toObject(Reservation::class.java)
+    }
 }

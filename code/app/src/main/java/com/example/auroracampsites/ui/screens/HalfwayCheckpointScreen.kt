@@ -299,6 +299,15 @@ fun HalfwayCheckpointScreen(
                 ) {
                     Text("Notification Logs")
                 }
+
+                if (isAdmin) Button(
+                    onClick = {
+                        navController.navigate("admin_owner_message_logs")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Owner Message Logs")
+                }
             }
 
             "owner" -> {
