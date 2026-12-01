@@ -286,6 +286,19 @@ fun HalfwayCheckpointScreen(
                 if (isAdmin) Button(onClick = { page = "adminProfiles" }, modifier = Modifier.fillMaxWidth()) {
                     Text("Manage User Profiles")
                 }
+                if (isAdmin) Button(
+                    onClick = { navController.navigate("admin_browse_images") },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Browse Images")
+                }
+
+                if (isAdmin) Button(
+                    onClick = { navController.navigate("admin_notification_logs") },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Notification Logs")
+                }
             }
 
             "owner" -> {
